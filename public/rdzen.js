@@ -65,6 +65,8 @@ function svcKm(vid){
     : {km: v && v.km ? Number(v.km) : null, gps: false, day: last ? last.day : null};
   svcKmMemo.m.set(vid, r); return r;
 }
+/* dopisek z prognozowaną datą terminu na km (terminy.js: kmForecast) */
+const dlFc = dl => { const f = typeof kmForecast==='function' ? kmForecast(dl) : null; return f ? ' · ' + kmFcTxt(f) : ''; };
 function dlState(dl){
   const dd = diffDays(today(), dl.date);
   if (dl.type==='Koniec gwarancji'){   // po końcu gwarancji nic nie alarmuje
@@ -77,11 +79,11 @@ function dlState(dl){
   const kmEq = left===null ? Infinity : left<=0 ? 0 : left<=warnAt ? 7 : left<=soonAt ? 20 : Infinity;
   if (!dl.date){   // termin tylko na km
     if (left===null) return {cls:'soon', txt: dl.kmDue ? 'Brak przebiegu auta' : 'Wpisz przebieg terminu', d: 999, byKm:true};
-    if (kmEq===Infinity) return {cls:'ok', txt:'Zostało '+new Intl.NumberFormat('pl-PL').format(left)+' km' + (sk.gps ? '' : ' (przebieg bez GPS)'), d: 999, byKm:true, noGps: !sk.gps};
+    if (kmEq===Infinity) return {cls:'ok', txt:'Zostało '+new Intl.NumberFormat('pl-PL').format(left)+' km' + (sk.gps ? '' : ' (przebieg bez GPS)') + dlFc(dl), d: 999, byKm:true, noGps: !sk.gps};
   }
   if (kmEq < dd || (kmEq===0 && dd>0) || !dl.date){
     const cls = left<=0 ? 'bad' : left<=warnAt ? 'warn' : 'soon';
-    return {cls, txt: (left<0 ? 'Przebieg przekroczony o '+new Intl.NumberFormat('pl-PL').format(-left)+' km' : left===0 ? 'Przebieg osiągnięty' : 'Zostało '+new Intl.NumberFormat('pl-PL').format(left)+' km') + (sk.gps ? '' : ' (przebieg bez GPS)'), d:kmEq, byKm:true, noGps: !sk.gps};
+    return {cls, txt: (left<0 ? 'Przebieg przekroczony o '+new Intl.NumberFormat('pl-PL').format(-left)+' km' : left===0 ? 'Przebieg osiągnięty' : 'Zostało '+new Intl.NumberFormat('pl-PL').format(left)+' km' + dlFc(dl)) + (sk.gps ? '' : ' (przebieg bez GPS)'), d:kmEq, byKm:true, noGps: !sk.gps};
   }
   const d = dd;
   if (d < 0) return {cls:'bad', txt:'Po terminie '+(-d)+' '+isPlural(-d,'dzień','dni','dni'), d};

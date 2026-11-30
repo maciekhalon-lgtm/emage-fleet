@@ -86,7 +86,7 @@ function myCarState(v){
   const dls = (S.deadlines || []).filter(d => d.vehicleId===v.id && DRV_DL.includes(d.type)).map(d => {
     const cur = svcKm(v.id).km, days = d.date ? diffDays(t, d.date) : null, left = d.kmDue && cur ? Number(d.kmDue) - Number(cur) : null;
     const cls = (days!=null && days < 0) || (left!=null && left <= 0) ? 'bad' : (days!=null && days <= 14) || (left!=null && left <= Math.max(1500, Number(d.remindKm) || 0)) ? 'warn' : 'ok';
-    const txt = [d.date ? fdate(d.date) : '', left!=null ? (left <= 0 ? `przekroczony o ${km(-left)}` : `za ${km(left)}`) : ''].filter(Boolean).join(' · ');
+    const txt = [d.date ? fdate(d.date) : '', left!=null ? (left <= 0 ? `przekroczony o ${km(-left)}` : `za ${km(left)}`) : '', left > 0 && typeof kmForecast==='function' ? kmFcTxt(kmForecast(d)) : ''].filter(Boolean).join(' · ');
     return {d, cls, txt, k: Math.min(days==null ? 999 : days, left==null ? 999 : left / 100)};
   }).sort((a, b) => a.k - b.k).slice(0, 4);
   const sev = {stop:'bad', istotna:'warn'};

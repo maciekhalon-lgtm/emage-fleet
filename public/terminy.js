@@ -135,12 +135,30 @@ async function renewAfterSave(rn, deadlineId){
 }
 
 
-/* Średni dzienny przebieg auta z ostatnich 60 dni (wszystkie liczniki) – do przewidywania terminów „na km” */
-function kmPerDay(vid){
-  if (typeof odoRange!=='function') return 0;
-  const t = today(), r = odoRange(vid, addDays(t, -60), t, 'gps');
-  return r && r.km > 0 ? r.km / 60 : 0;
+/* Tempo jazdy auta: km z ostatnich 60 dni podzielone przez liczbę dni, z których są odczyty (GPS, a bez GPS – wszystkie liczniki).
+   Mniej niż 7 dni danych = za mało, żeby prognozować. → {rate (km/dzień), days, km} albo null */
+let vehPaceMemo = {k: '', m: new Map()};
+function vehPace(vid){
+  const k = today() + '|' + (S.gpsOdometer || []).length + '|' + S.costs.length + '|' + S.bookings.length;
+  if (vehPaceMemo.k!==k) vehPaceMemo = {k, m: new Map()};
+  if (vehPaceMemo.m.has(vid)) return vehPaceMemo.m.get(vid);
+  let res = null;
+  if (typeof odoRange==='function'){
+    const t = today(), r = odoRange(vid, addDays(t, -60), t, 'gps'), a = r && (r.anchor || r.first), z = r && r.last;
+    const days = a && z ? diffDays(String(a.d).slice(0, 10), String(z.d).slice(0, 10)) : 0;
+    if (r && r.km > 0 && days >= 7) res = {rate: r.km / days, days, km: r.km};
+  }
+  vehPaceMemo.m.set(vid, res); return res;
 }
+const kmPerDay = vid => { const p = vehPace(vid); return p ? p.rate : 0; };
+/* prognozowana data dojechania do kmDue terminu → {date, rate, days} albo null (brak przebiegu / za mało danych / już przekroczony) */
+function kmForecast(d){
+  if (!d || !d.kmDue) return null;
+  const sk = svcKm(d.vehicleId), p = vehPace(d.vehicleId); if (!sk || !sk.km || !p || p.rate < 5) return null;
+  const left = Number(d.kmDue) - sk.km; if (left <= 0) return null;
+  return {date: addDays(today(), Math.floor(left / p.rate)), rate: p.rate, days: p.days};
+}
+const kmFcTxt = f => f ? `prognoza ok. ${fdate(f.date).slice(0, 5)} (${DOW[(parse(f.date).getDay() + 6) % 7]})` : '';
 /* Kiedy termin faktycznie wypadnie: data albo (wcześniej) dzień, w którym auto dojedzie do km_due */
 function dueEstimate(d){
   const v = byId('vehicles', d.vehicleId) || {};
@@ -156,7 +174,7 @@ function dueEstimate(d){
 }
 function deadlinePlan(){
   const t = today(), mon = mondayOf(t), end = addDays(mon, 7 * 8 - 1);
-  const items = S.deadlines.filter(d => !isKmDl(d)).map(d => ({d, e: dueEstimate(d)})).filter(x => x.e.when && x.e.when <= end).sort((a, b) => a.e.when < b.e.when ? -1 : 1);
+  const items = S.deadlines.filter(d => (byId('vehicles', d.vehicleId) || {}).status!=='wycofany').map(d => ({d, e: dueEstimate(d)})).filter(x => x.e.when && x.e.when <= end).sort((a, b) => a.e.when < b.e.when ? -1 : 1);
   if (!items.length) return '<div class="panel"><div class="empty"><p>W najbliższych 8 tygodniach nie ma żadnych terminów.</p></div></div>';
   const weeks = [{k:'over', l:'Po terminie', f: x => x.e.when < t}];
   for (let i = 0; i < 8; i++){ const a = addDays(mon, 7 * i), b = addDays(a, 6);
@@ -167,7 +185,7 @@ function deadlinePlan(){
       ${xs.map(({d, e}) => `<div class="pl-it" ${canEditDoc('deadlines', d) ? `data-edit="deadlines" data-id="${esc(d.id)}" tabindex="0"` : ''}>
         <span class="pl-d num">${fdate(e.when).slice(0, 5)}<em>${DOW[(parse(e.when).getDay() + 6) % 7]}</em></span>
         ${vPlate(d.vehicleId)}
-        <span class="pl-t"><b>${esc(d.type)}</b><span class="sub">${e.byKm ? `wg przebiegu: ${km(d.kmDue)} (jeździ ok. ${Math.round(e.rate)} km/dzień)` : d.kmDue ? `${d.date ? 'albo ' : ''}przy ${km(d.kmDue)}` : 'termin kalendarzowy'}</span></span>
+        <span class="pl-t"><b>${esc(d.type)}</b><span class="sub">${e.byKm ? `prognoza wg przebiegu: ${km(d.kmDue)} (jeździ ok. ${Math.round(e.rate)} km/dzień)` : d.kmDue ? `${d.date ? 'albo ' : ''}przy ${km(d.kmDue)}` : 'termin kalendarzowy'}</span></span>
         ${canEditDoc('deadlines', d) && d.type!=='Koniec gwarancji' ? `<button class="small" data-renew="${esc(d.id)}">Wykonane</button>` : ''}</div>`).join('')}</div>`; }).join('');
-  return `<p class="muted small" style="margin:0">Terminy „na kilometry” są przeliczone na datę według tego, ile auto jeździło w ostatnich 60 dniach – widać, kiedy naprawdę trzeba zjechać do serwisu.</p><div class="panel pl">${html}</div>`;
+  return `<p class="muted small" style="margin:0">Terminy „na kilometry” (olej, rozrząd, przegląd gwarancyjny) są przeliczone na datę według tego, ile auto jeździło w ostatnich 60 dniach (liczone z dni, z których są dane – minimum 7). Termin „data albo km” – liczy się to, co wypadnie wcześniej.</p><div class="panel pl">${html}</div>`;
 }

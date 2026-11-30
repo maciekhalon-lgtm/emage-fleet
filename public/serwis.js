@@ -51,7 +51,7 @@ function woTodo(){
     const soon = (days!=null && days <= WO_SOON_DAYS) || (left!=null && left <= WO_SOON_KM); if (!soon) return;
     const late = (days!=null && days < 0) || (left!=null && left <= 0);
     out.push({key: 'd:' + d.id, vid: d.vehicleId, kind: dlKind(d), title: d.type, deadline: d, d: d.date || '',
-      sub: [left!=null ? (left > 0 ? `za ${new Intl.NumberFormat('pl-PL').format(left)} km` : `przekroczony o ${new Intl.NumberFormat('pl-PL').format(-left)} km`) + (sk.gps ? '' : ' (bez GPS)') : '', days!=null ? (days >= 0 ? `do ${fdate(d.date)}` : `po terminie od ${fdate(d.date)}`) : ''].filter(Boolean).join(' · '),
+      sub: [left!=null ? (left > 0 ? `za ${new Intl.NumberFormat('pl-PL').format(left)} km` : `przekroczony o ${new Intl.NumberFormat('pl-PL').format(-left)} km`) + (sk.gps ? '' : ' (bez GPS)') : '', left > 0 && typeof kmForecast==='function' ? kmFcTxt(kmForecast(d)) : '', days!=null ? (days >= 0 ? `do ${fdate(d.date)}` : `po terminie od ${fdate(d.date)}`) : ''].filter(Boolean).join(' · '),
       cls: late ? 'bad' : 'warn', sev: late ? 'po terminie' : 'zbliża się'}); });
   return out;
 }

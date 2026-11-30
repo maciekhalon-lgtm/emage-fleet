@@ -40,7 +40,7 @@ function viewSvcCountdown(){
       <div class="cd-left"><b class="num">${big}</b><span>${lbl}</span></div>
       <div class="cd-mid"><div class="cd-car">${plate(r.v.plate)}<span class="sub">${esc([r.v.make, r.v.model].filter(Boolean).join(' '))}</span></div>
         ${r.used != null ? `<div class="cd-meter" role="img" aria-label="Zużyto ${Math.round(r.used * 100)}% cyklu"><i style="width:${Math.round(r.used * 100)}%"></i></div>` : ''}
-        <span class="sub">${r.cur != null ? `teraz ${km(r.cur)}${r.gps ? ' (GPS)' : ' (bez GPS)'}` : 'brak przebiegu auta'} · wymiana przy ${r.due ? km(r.due) : '—'}${r.step ? ` · co ${km(r.step)}` : ''}${r.days != null ? ` · ok. ${r.days} ${r.days===1 ? 'dzień' : 'dni'} (jeździ ~${nf.format(Math.round(r.rate))} km/dzień)` : ''}</span></div>
+        <span class="sub">${r.cur != null ? `teraz ${km(r.cur)}${r.gps ? ' (GPS)' : ' (bez GPS)'}` : 'brak przebiegu auta'} · wymiana przy ${r.due ? km(r.due) : '—'}${r.step ? ` · co ${km(r.step)}` : ''}${r.days != null ? ` · <b>prognoza ok. ${fdate(addDays(today(), r.days)).slice(0, 5)} (${DOW[(parse(addDays(today(), r.days)).getDay() + 6) % 7]})</b> – za ${r.days} ${r.days===1 ? 'dzień' : 'dni'}, jeździ ~${nf.format(Math.round(r.rate))} km/dzień${vehPace(r.v.id) ? ` (z ${vehPace(r.v.id).days} dni)` : ''}` : r.left != null && r.left > 0 ? ' · prognoza: za mało danych o jeździe' : ''}</span></div>
       <div class="cd-act"><span class="pill ${tone==='soon' ? 'warn' : tone}">${esc(r.s.txt)}</span>${act}</div></div>`;
   };
   const canSet = canCreate('deadlines');
