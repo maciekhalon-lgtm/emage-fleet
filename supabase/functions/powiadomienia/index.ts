@@ -719,6 +719,51 @@ async function workHistory(sb: any, key: (k: string) => string, opt: {vehicle: s
   return {history: true, vehicle: opt.vehicle, trips: tr.length, shifts: shifts.length, matched, skippedPickup: skipped, unmatched, rows: rows.length};
 }
 
+/* ===== Poziom paliwa z Geotab – podgląd (tryb „fuelProbe”, nic nie zapisuje) =====
+   Dla każdego auta: ile odczytów poziomu paliwa (DiagnosticFuelLevelId, %) z ostatnich N dni, zakres wskazań
+   i postoje (między przejazdami), w czasie których poziom spadł o ≥ 3 punkty procentowe. */
+async function fuelProbe(sb: any, key: (k: string) => string, opt: {days: number; only?: string}){
+  const cn = await workConn(sb, key); if (!cn) return {fuel: 'brak sekretów Geotab'};
+  const {rpc, host, cred, devOf} = cn;
+  const {data: vs} = await sb.from('vehicles').select('id, plate, tank_l');
+  const t1 = Date.now(), t0 = t1 - opt.days * 86400000, out: Row[] = [];
+  const list = (vs || []).filter((v: Row) => devOf.has(v.id) && (!opt.only || v.plate===opt.only));
+  for (let i = 0; i < list.length; i += 6){
+    const part = list.slice(i, i + 6);
+    const calls: Row[] = [];
+    part.forEach((v: Row) => { const dev = devOf.get(v.id), search = {deviceSearch: {id: dev}, fromDate: new Date(t0).toISOString(), toDate: new Date(t1).toISOString()};
+      calls.push({method: 'Get', params: {typeName: 'StatusData', resultsLimit: 20000, search: {...search, diagnosticSearch: {id: 'DiagnosticFuelLevelId'}}}});
+      calls.push({method: 'Get', params: {typeName: 'Trip', resultsLimit: 2000, search}}); });
+    let res: Row[][] = [];
+    try { res = await rpc(host, 'ExecuteMultiCall', {credentials: cred, calls}); } catch (e) { part.forEach((v: Row) => out.push({plate: v.plate, error: String((e as Error).message || e)})); continue; }
+    part.forEach((v: Row, j: number) => {
+      const pts = (res[2 * j] || []).map((x: Row) => ({t: Date.parse(x.dateTime), p: Number(x.data)})).filter((x: Row) => isFinite(x.t) && isFinite(x.p)).sort((a: Row, b: Row) => a.t - b.t);
+      const trips = (res[2 * j + 1] || []).filter((t: Row) => t.start && t.stop).map((t: Row) => ({a: Date.parse(t.start), b: Date.parse(t.stop)})).sort((a: Row, b: Row) => a.a - b.a);
+      const r: Row = {plate: v.plate, tank: v.tank_l, n: pts.length, trips: trips.length};
+      if (pts.length){
+        const ps = pts.map((x: Row) => x.p); r.min = Math.min(...ps); r.max = Math.max(...ps);
+        r.first = new Date(pts[0].t).toISOString(); r.last = new Date(pts[pts.length - 1].t).toISOString(); r.lastP = pts[pts.length - 1].p;
+        const steps = new Set(ps.map((p: number) => Math.round(p * 100) / 100)); r.distinct = steps.size;
+        // postoje: od końca przejazdu do początku następnego (≥ 15 min)
+        const stops: Row[] = [];
+        for (let k = 0; k < trips.length; k++){ const a = trips[k].b, b = k + 1 < trips.length ? trips[k + 1].a : t1; if (b - a >= 15 * 60000) stops.push({a, b}); }
+        const med = (xs: number[]) => { const s2 = xs.slice().sort((x, y) => x - y); return s2.length ? s2[Math.floor(s2.length / 2)] : null; };
+        r.drops = stops.map(st => {
+          const before = pts.filter((x: Row) => x.t >= st.a - 20 * 60000 && x.t <= st.a + 5 * 60000).map((x: Row) => x.p);
+          const inside = pts.filter((x: Row) => x.t > st.a + 5 * 60000 && x.t <= st.b);
+          const after = inside.slice(-5).map((x: Row) => x.p);
+          const pb = med(before), pa = med(after); if (pb==null || pa==null) return null;
+          return {from: new Date(st.a).toISOString(), to: new Date(st.b).toISOString(), min: Math.round((st.b - st.a) / 60000), before: pb, after: pa, drop: Math.round((pb - pa) * 10) / 10, nIn: inside.length,
+            litres: v.tank_l ? Math.round((pb - pa) / 100 * Number(v.tank_l) * 10) / 10 : null};
+        }).filter((x: Row) => x && x.drop >= 3);
+        r.sample = pts.filter((_: Row, k: number) => k % Math.max(1, Math.floor(pts.length / 12))===0).slice(0, 12).map((x: Row) => [new Date(x.t).toISOString().slice(5, 16), x.p]);
+      }
+      out.push(r);
+    });
+  }
+  return {fuelProbe: true, days: opt.days, vehicles: out};
+}
+
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), {status, headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type'}});
 
 Deno.serve(async (req) => {
@@ -796,6 +841,11 @@ Deno.serve(async (req) => {
     return json({event: true, users: out.length, report: out});
   }
 
+  // podgląd poziomu paliwa z Geotab (nic nie zapisuje): {mode:'fuelProbe', days:3, plate:'…'}
+  if (isCron && body && body.mode === 'fuelProbe'){
+    try { return json(await fuelProbe(sb, key, {days: Math.min(7, Math.max(1, Number(body.days) || 3)), only: body.plate ? String(body.plate) : undefined})); }
+    catch (e) { return json({fuel: 'błąd: ' + String((e as Error).message || e)}); }
+  }
   // karta pracy wstecz z samego GPS: {mode:'workHistory', vehicle:'…', from:'2026-11-01', to:'2026-11-30'}
   if (isCron && body && body.mode === 'workHistory' && body.vehicle && /^\d{4}-\d{2}-\d{2}$/.test(String(body.from)) && /^\d{4}-\d{2}-\d{2}$/.test(String(body.to))){
     try { return json(await workHistory(sb, key, {vehicle: String(body.vehicle), from: String(body.from), to: String(body.to)})); }
