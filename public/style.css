@@ -2277,3 +2277,21 @@ html.zw-cam-open,html.zw-cam-open body{overflow:hidden}
 .zw-clin:hover,.zw-clin:focus{border-color:var(--line-2);background:var(--surface)}
 .dh-fuel{display:flex;align-items:center;gap:6px;color:var(--ink)!important;font-weight:500}.dh-fuel svg{width:14px;height:14px;flex:none}
 .dh-pills{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+/* Planer tras i mapa kierowcy na telefonie: przyciski pod paskiem statusu / wycięciem (iPhone, aplikacja z ekranu głównego) */
+:root{--sat:env(safe-area-inset-top,0px)}
+.pl-top,.pl-tools,.dm-top{top:calc(12px + var(--sat))}
+.pl-top{left:max(12px,env(safe-area-inset-left,0px))}
+.pl-tools{right:max(12px,env(safe-area-inset-right,0px))}
+.pl-panel{top:calc(70px + var(--sat))}
+.dm-tools{top:calc(68px + var(--sat))}
+.dmap .leaflet-top.leaflet-right{top:calc(112px + var(--sat))}
+@media (max-width:760px){
+  .pl-tools{top:calc(66px + var(--sat))}
+  .pl-panel{top:auto;padding-bottom:env(safe-area-inset-bottom,0px)}
+  .pl-notice{top:calc(118px + var(--sat))}
+  .pl-back{width:46px;padding:0;justify-content:center}
+  .pl .leaflet-popup{max-width:calc(100vw - 24px)}
+}
+body:has(#env-bar) .pl-top,body:has(#env-bar) .pl-tools,body:has(#env-bar) .dm-top{top:calc(30px + var(--sat))}
+body:has(#env-bar) .dm-tools{top:calc(86px + var(--sat))}
+@media (max-width:760px){body:has(#env-bar) .pl-tools{top:calc(84px + var(--sat))}}
