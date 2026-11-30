@@ -145,6 +145,25 @@ function viewDrivers(){
 
 /* ---------- ustawienia (kierownik floty) ---------- */
 /* początek okresu rozliczeniowego (settings 'period'.start) – od tej daty liczą się wyniki „ogółem” kierowców i aut */
+/* ---------- alarm spadku paliwa na postoju (migracja 076, settings 'fuelDrop', liczy funkcja co 15 min) ---------- */
+const fuelDropCfg = () => { const s = (S.settings || []).find(x => x.id==='fuelDrop'); return {on: !s || s.on!==false, minL: Number(s && s.minL) || 8, minPct: Number(s && s.minPct) || 6, has: !!s}; };
+function fuelDropPanel(){
+  if (!P().manage) return '';
+  const c = fuelDropCfg();
+  return `<div class="panel"><div class="sec-head"><h3>Spadek paliwa na postoju</h3><span class="pill ${c.on ? 'ok' : 'off'}">${c.on ? 'włączony' : 'wyłączony'}</span></div><div class="re-box">
+    <p class="muted" style="margin:0">Co 15 minut sprawdzamy poziom paliwa z lokalizatorów. Gdy auto <b>stoi</b>, a poziom spadł co najmniej o podaną liczbę litrów i procent baku – i spadek utrzymuje się przez 20 minut – dostaniesz powiadomienie (dzwonek i telefon). Jeden postój = jedno powiadomienie. Auta bez odczytu poziomu paliwa (np. DZG 82027) nie są sprawdzane.</p>
+    <div class="row-act" style="justify-content:flex-start;align-items:end;flex-wrap:wrap">
+      <label class="check"><input type="checkbox" id="fd-on" ${c.on ? 'checked' : ''}> Włączony</label>
+      <label style="display:grid;gap:4px">Co najmniej (l)<input type="number" id="fd-l" min="2" max="60" step="1" value="${c.minL}" style="width:110px"></label>
+      <label style="display:grid;gap:4px">i co najmniej (% baku)<input type="number" id="fd-p" min="2" max="50" step="1" value="${c.minPct}" style="width:110px"></label>
+      <button type="button" class="small primary" data-fd-save>Zapisz</button></div></div></div>`;
+}
+document.addEventListener('click', async e => {
+  if (!e.target.closest('[data-fd-save]')) return;
+  const l = Number(($('#fd-l') || {}).value), p = Number(($('#fd-p') || {}).value), on = !!($('#fd-on') || {}).checked;
+  if (!(l >= 2 && l <= 60) || !(p >= 2 && p <= 50)) return toast('Podaj próg: 2–60 l i 2–50%');
+  try { await db.collection('settings').doc('fuelDrop').set({on, minL: l, minPct: p}); toast(on ? `Alarm: spadek ≥ ${l} l i ≥ ${p}% na postoju` : 'Alarm spadku paliwa wyłączony'); render(); } catch(err){ handleWriteErr(err); }
+});
 function settlePanel(){
   if (!P().manage) return '';
   return `<div class="panel"><div class="sec-head"><h3>Początek rozliczeń</h3><span class="pill">${fdate(settleStart())}</span></div><div class="re-box">
@@ -204,7 +223,7 @@ document.addEventListener('click', async e => {
 let setSec = (() => { try { return localStorage.getItem('ef-set-sec') || 'firma'; } catch(_){ return 'firma'; } })();
 const SET_SECS = [
   ['firma', 'Firma i budżet', () => dataQualityPanel() + settlePanel() + budgetPanel() + fuelVatPanel()],
-  ['powiadomienia', 'Powiadomienia', () => pushSetupPanel() + (typeof fuelWatchPanel==='function' ? fuelWatchPanel() : '') + (typeof reportEmailPanel==='function' ? reportEmailPanel() : '') + calendarPanel()],
+  ['powiadomienia', 'Powiadomienia', () => pushSetupPanel() + fuelDropPanel() + (typeof fuelWatchPanel==='function' ? fuelWatchPanel() : '') + (typeof reportEmailPanel==='function' ? reportEmailPanel() : '') + calendarPanel()],
   ['gps', 'Lokalizatory GPS', () => typeof geotabPanel==='function' ? geotabPanel() : ''],
   ['moduly', 'Moduły i kontrole', () => modulesPanel() + checklistPanel()],
   ['kopia', 'Kopia danych', () => (P().manage ? `<div class="panel"><div class="sec-head"><h3>Kopia danych</h3><button class="small" data-action="backup">${ic('clip')}Pobierz kopię (JSON)</button></div><p class="muted sec-empty">Wszystkie dane floty w jednym pliku: auta, kierowcy, grafik, koszty, terminy, usterki, książka serwisowa, karty paliwowe, trasy i przystanki. Zrób kopię raz w miesiącu i trzymaj ją na dysku firmy. Zdjęcia i skany zostają w Supabase.</p></div>` : '')],

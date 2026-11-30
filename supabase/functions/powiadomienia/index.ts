@@ -764,6 +764,87 @@ async function fuelProbe(sb: any, key: (k: string) => string, opt: {days: number
   return {fuelProbe: true, days: opt.days, vehicles: out};
 }
 
+/* ===== Alarm: spadek paliwa na postoju (co 15 min razem z kartą pracy) =====
+   Postój = przerwa między przejazdami (Trip) albo czas od ostatniego przejazdu, gdy auto nie jedzie.
+   Poziom przed postojem: mediana odczytów z 20 min przed i 5 min po zatrzymaniu. Spadek liczy się, gdy co najmniej 2 odczyty
+   w czasie postoju są niższe o próg i trwa to ≥ 20 min (albo postój już się skończył). Odczyty < 3 % pomijamy (błędy czujnika).
+   Jeden postój = jedno zdarzenie. */
+type FuelDrop = {vid: string; plate: string; a: number; b: number; ongoing: boolean; before: number; after: number; litres: number; lat?: number; lng?: number};
+function fuelDrops(pts: {t: number; p: number}[], trips: {a: number; b: number}[], now: number, driving: boolean, tank: number, cfg: {minL: number; minPct: number}){
+  const ok = pts.filter(x => x.p >= 3).sort((x, y) => x.t - y.t), out: {a: number; b: number; ongoing: boolean; before: number; after: number; litres: number}[] = [];
+  const med = (xs: number[]) => { const s2 = xs.slice().sort((x, y) => x - y); return s2.length ? s2[Math.floor(s2.length / 2)] : null; };
+  const stops: {a: number; b: number; ongoing: boolean}[] = [];
+  for (let k = 0; k < trips.length; k++){
+    const a = trips[k].b, nx = trips[k + 1];
+    if (nx){ if (nx.a - a >= 20 * 60000) stops.push({a, b: nx.a, ongoing: false}); }
+    else if (!driving && now - a >= 20 * 60000) stops.push({a, b: now, ongoing: true});
+  }
+  for (const st of stops){
+    const before = med(ok.filter(x => x.t >= st.a - 20 * 60000 && x.t <= st.a + 5 * 60000).map(x => x.p)); if (before==null) continue;
+    const thr = Math.max(cfg.minPct, tank > 0 ? cfg.minL / tank * 100 : cfg.minPct);
+    const low = ok.filter(x => x.t > st.a + 5 * 60000 && x.t <= st.b && x.p <= before - thr);
+    if (low.length < 2) continue;
+    if (st.ongoing && low[low.length - 1].t - low[0].t < 20 * 60000) continue;   // poczekaj, aż spadek się utrzyma
+    const after = med(low.slice(-3).map(x => x.p)) as number, litres = tank > 0 ? (before - after) / 100 * tank : 0;
+    if (litres < cfg.minL || before - after < cfg.minPct) continue;
+    out.push({a: st.a, b: st.b, ongoing: st.ongoing, before, after, litres});
+  }
+  return out;
+}
+async function fuelWatch(sb: any, key: (k: string) => string, send: (u: string, p: Record<string, unknown>) => Promise<unknown>, opt: {dry?: boolean; hours?: number} = {}){
+  const {data: cfgRow} = await sb.from('settings').select('value').eq('key', 'fuelDrop').maybeSingle();
+  const cv = (cfgRow && cfgRow.value) || {};
+  if ((!cfgRow || cv.on===false) && !opt.dry) return {fuelWatch: cfgRow ? 'wyłączony' : 'brak ustawień (migracja 076)'};
+  const cfg = {minL: Math.max(2, Number(cv.minL) || 8), minPct: Math.max(2, Number(cv.minPct) || 6)};
+  const cn = await workConn(sb, key); if (!cn) return {fuelWatch: 'brak sekretów Geotab'};
+  const {rpc, host, cred, devOf} = cn, now = Date.now(), t0 = now - (opt.hours || 8) * 3600000;
+  const {data: vs} = await sb.from('vehicles').select('id, plate, tank_l');
+  const list = (vs || []).filter((v: Row) => devOf.has(v.id) && Number(v.tank_l) > 0);
+  const st: Row[] = await rpc(host, 'Get', {typeName: 'DeviceStatusInfo', credentials: cred, resultsLimit: 5000});
+  const drivingOf = new Map<string, boolean>(); (st || []).forEach((x: Row) => { if (x.device && x.device.id) drivingOf.set(x.device.id, !!x.isDriving); });
+  const found: FuelDrop[] = [];
+  for (let i = 0; i < list.length; i += 8){
+    const part = list.slice(i, i + 8), calls: Row[] = [];
+    part.forEach((v: Row) => { const search = {deviceSearch: {id: devOf.get(v.id)}, fromDate: new Date(t0 - 3600000).toISOString(), toDate: new Date(now).toISOString()};
+      calls.push({method: 'Get', params: {typeName: 'StatusData', resultsLimit: 5000, search: {...search, diagnosticSearch: {id: 'DiagnosticFuelLevelId'}}}});
+      calls.push({method: 'Get', params: {typeName: 'Trip', resultsLimit: 500, search}}); });
+    const res: Row[][] = await rpc(host, 'ExecuteMultiCall', {credentials: cred, calls});
+    part.forEach((v: Row, j: number) => {
+      const pts = (res[2 * j] || []).map((x: Row) => ({t: Date.parse(x.dateTime), p: Number(x.data)})).filter((x: Row) => isFinite(x.t) && isFinite(x.p));
+      const trips = (res[2 * j + 1] || []).filter((t: Row) => t.start && t.stop).map((t: Row) => ({a: Date.parse(t.start), b: Date.parse(t.stop), lat: t.stopPoint ? Number(t.stopPoint.y) : undefined, lng: t.stopPoint ? Number(t.stopPoint.x) : undefined})).sort((a, b) => a.a - b.a);
+      fuelDrops(pts, trips, now, !!drivingOf.get(devOf.get(v.id) as string), Number(v.tank_l), cfg).filter(d => d.b >= t0).forEach(d => {
+        const tr = trips.find(t => t.b===d.a);
+        found.push({vid: v.id, plate: v.plate, ...d, lat: tr && tr.lat, lng: tr && tr.lng});
+      });
+    });
+  }
+  if (opt.dry) return {fuelWatch: true, dry: true, cfg, found};
+  const {data: cl} = await sb.from('clients').select('name, lat, lng').not('lat', 'is', null);
+  const {data: profs} = await sb.from('profiles').select('id, role, status').eq('status', 'active');
+  const fleet = (profs || []).filter((x: Row) => x.role==='floty');
+  const hm = (ms: number) => new Date(ms).toLocaleTimeString('pl-PL', {timeZone: 'Europe/Warsaw', hour: '2-digit', minute: '2-digit'});
+  const dd = (ms: number) => new Date(ms).toLocaleDateString('pl-PL', {timeZone: 'Europe/Warsaw', day: '2-digit', month: '2-digit'});
+  const sent: Row[] = [];
+  for (const d of found){
+    const {data: ex} = await sb.from('events').select('id').eq('kind', 'upust').eq('vehicle_id', d.vid).gte('at', new Date(d.a - 60000).toISOString()).limit(1);
+    if (ex && ex.length) continue;   // ten postój już zgłoszony
+    const {data: bk} = await sb.from('bookings').select('driver_id, pickup_ts, return_ts').eq('vehicle_id', d.vid).not('pickup_ts', 'is', null).lte('pickup_ts', new Date(d.a).toISOString()).order('pickup_ts', {ascending: false}).limit(1);
+    const b0 = bk && bk[0], drv = b0 && (!b0.return_ts || Date.parse(b0.return_ts) >= d.a - 3600000) ? b0.driver_id : null;
+    let place = '';
+    if (d.lat!=null && d.lng!=null){
+      const near = (cl || []).map((c: Row) => ({c, km: haversineKm({lat: d.lat as number, lng: d.lng as number}, {lat: Number(c.lat), lng: Number(c.lng)})})).sort((a: Row, b: Row) => a.km - b.km)[0];
+      place = near && near.km <= 0.5 ? `przy: ${near.c.name}` : `GPS ${(d.lat as number).toFixed(5)}, ${(d.lng as number).toFixed(5)}`;
+    }
+    const title = `Możliwy upust paliwa: ${d.plate} (−${d.litres.toFixed(1).replace('.', ',')} l)`;
+    const body = `Postój ${dd(d.a)} ${hm(d.a)}–${d.ongoing ? 'nadal stoi' : hm(d.b)} · ${Math.round(d.before)}% → ${Math.round(d.after)}%${place ? ' · ' + place : ''}`;
+    const ins = await sb.from('events').insert({kind: 'upust', vehicle_id: d.vid, driver_id: drv, title: title.slice(0, 200), body: body.slice(0, 500), alert: true});
+    if (ins.error){ sent.push({plate: d.plate, error: ins.error.message}); continue; }
+    for (const u of fleet) await send(u.id, {title: title.slice(0, 120), body: body.slice(0, 300), url: './', tag: 'upust-' + d.vid});
+    sent.push({plate: d.plate, litres: Math.round(d.litres * 10) / 10});
+  }
+  return {fuelWatch: true, checked: list.length, found: found.length, alerts: sent};
+}
+
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), {status, headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type'}});
 
 Deno.serve(async (req) => {
@@ -852,9 +933,17 @@ Deno.serve(async (req) => {
     catch (e) { return json({vehicle: body.vehicle, work: 'błąd: ' + String((e as Error).message || e)}); }
   }
   // karta pracy z GPS (harmonogram emage-fleet-praca); {mode:'work', dry:true, booking:'…'} – podgląd bez zapisu
+  // alarm spadku paliwa na postoju: {mode:'fuelWatch', dry:true, hours:48} – podgląd bez zapisu
+  if (isCron && body && body.mode === 'fuelWatch'){
+    try { return json(await fuelWatch(sb, key, send, {dry: !!body.dry, hours: Math.min(72, Number(body.hours) || 8)})); }
+    catch (e) { return json({fuelWatch: 'błąd: ' + String((e as Error).message || e)}); }
+  }
   if (isCron && body && body.mode === 'work'){
-    try { return json(await workSync(sb, key, {dry: !!body.dry, booking: body.booking ? String(body.booking) : undefined, limit: Number(body.limit) || undefined})); }
-    catch (e) { return json({work: 'błąd: ' + String((e as Error).message || e)}); }
+    let work: unknown, fuel: unknown;
+    try { work = await workSync(sb, key, {dry: !!body.dry, booking: body.booking ? String(body.booking) : undefined, limit: Number(body.limit) || undefined}); }
+    catch (e) { work = {work: 'błąd: ' + String((e as Error).message || e)}; }
+    if (!body.dry && !body.booking){ try { fuel = await fuelWatch(sb, key, send); } catch (e) { fuel = {fuelWatch: 'błąd: ' + String((e as Error).message || e)}; } }
+    return json(fuel ? {...(work as Row), fuel} : work);
   }
   // co godzinę (harmonogram emage-fleet-gps): tylko przebiegi z lokalizatorów, bez powiadomień
   if (isCron && body && body.mode === 'gps'){
