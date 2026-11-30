@@ -22,6 +22,22 @@ function rkVehLegs(vid){
   if (rkLegMemo.m.has(vid)) return rkLegMemo.m.get(vid);
   const r = rkVehLegsRaw(vid); rkLegMemo.m.set(vid, r); return r;
 }
+/* Spalanie jednej zmiany kierowcy (przejęcie → zdanie) – tylko dla kierownika floty (historia kierowcy).
+   Odcinki od pełnego baku do pełnego baku, które kierowca zamknął na tej zmianie (tankowanie do pełna między przejęciem a zdaniem);
+   gdy żadnego nie zamknął, a cała zmiana mieści się w odcinku zamkniętym później – spalanie tego odcinka.
+   → {rate, km, l, mode: 'own'|'span', a, z, odd?} albo {why} */
+function bkFuelRate(b){
+  if (!b || !b.pickup || !b.returned) return null;
+  const s = pickOdo(b), e = odoAt('zdanie', b.id, b.vehicleId, b.returned.km); if (s==null || e==null || e <= s) return null;
+  const L = rkVehLegs(b.vehicleId), odd = L.odd || [];
+  const own = L.filter(x => x.z > s + 1 && x.z <= e + 20), ownOdd = odd.filter(x => x.z > s + 1 && x.z <= e + 20);
+  if (own.length){ const k = own.reduce((a, x) => a + x.km, 0), l = own.reduce((a, x) => a + x.l, 0);
+    return {rate: l / k * 100, km: k, l, mode: 'own', a: Math.min(...own.map(x => x.a)), z: Math.max(...own.map(x => x.z)), prev: own.some(x => x.a < s - 20)}; }
+  if (ownOdd.length) return {why: 'nierealnie niskie spalanie – brakuje wpisu tankowania', odd: true};
+  const span = L.find(x => x.a <= s + 20 && x.z >= e - 20);
+  if (span) return {rate: span.rate, km: span.km, l: span.l, mode: 'span', a: span.a, z: span.z};
+  return {why: e - s < 30 ? '' : 'policzy się po tankowaniu do pełna'};
+}
 var rkStamp = 0;   // podbijane przy każdym render() – wyniki liczone raz na odświeżenie ekranu
 const RK_MIN_RATE = 5.5;   // l/100 km – niżej spalanie busa jest nierealne (brakujący wpis tankowania)
 function rkVehLegsRaw(vid){

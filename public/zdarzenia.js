@@ -89,12 +89,29 @@ function openNotif(){
 
 /* ---------- historia kierowcy ---------- */
 let dhKind = 'all', dhDays = 90;
+/* spalanie zmiany przy „Zdanie auta” – tylko kierownik floty; ocena względem średniej aut tej wagi z ostatnich 60 dni */
+let dhClsMemo = {k: '', m: {}};
+function dhClsAvg(vid){
+  const k = String(typeof rkStamp!=='undefined' ? rkStamp : '');
+  if (dhClsMemo.k!==k){ const m = {}, acc = {}; (typeof rkLegs==='function' ? rkLegs(addDays(today(), -60), today()) : []).forEach(x => { const c = wcls(byId('vehicles', x.vid)); (acc[c] = acc[c] || {k: 0, l: 0}); acc[c].k += x.km; acc[c].l += x.l; });
+    Object.keys(acc).forEach(c => { if (acc[c].k > 300) m[c] = acc[c].l / acc[c].k * 100; }); dhClsMemo = {k, m}; }
+  return dhClsMemo.m[wcls(byId('vehicles', vid))];
+}
+function dhFuel(b){
+  if (!P().manage || typeof bkFuelRate!=='function') return null;
+  const r = bkFuelRate(b); if (!r) return null;
+  if (r.rate==null) return r.why ? {txt: r.why, pill: r.odd ? ['bad', 'brakuje tankowań'] : null} : null;
+  const avg = dhClsAvg(b.vehicleId), d = avg!=null ? r.rate - avg : null, f1_ = x => x.toFixed(1).replace('.', ',');
+  const cls = d==null ? 'off' : d <= -0.5 ? 'ok' : d < 0.5 ? 'off' : d < 1 ? 'warn' : 'bad';
+  const txt = `spalanie ${f1_(r.rate)} l/100 km (${new Intl.NumberFormat('pl-PL').format(Math.round(r.km))} km, ${f1_(r.l)} l)` + (r.mode==='span' ? ' – bez tankowania do pełna na tej zmianie, z odcinka domkniętego później' : r.prev ? ' – odcinek od pełnego baku poprzedniego kierowcy' : '') + (avg!=null ? ` · średnia aut tej wagi ${f1_(avg)}` : '');
+  return {txt, pill: [cls, f1_(r.rate) + ' l/100']};
+}
 function drvHistory(id){
   const t = today(), from = dhDays ? addDays(t, -(dhDays - 1)) : '0000';
   const out = [], profOf = new Set((typeof profiles!=='undefined' ? profiles : []).filter(p => p.driver_id===id || p.driverId===id).map(p => p.id));
   S.bookings.forEach(b => { if (!crewOf(b).includes(id)) return;
     if (b.pickup && b.pickup.at && b.pickup.at >= from) out.push({d: b.pickup.at, k: 'auta', t: 'Przejęcie ' + ((byId('vehicles', b.vehicleId) || {}).plate || ''), s: [b.pickup.km ? km(b.pickup.km) : '', b.routeId ? rLabel(b.routeId) : '', b.coDriverId ? 'obsada: ' + crewName(b) : ''].filter(Boolean).join(' · '), vid: b.vehicleId});
-    if (b.returned && b.returned.at && b.returned.at >= from) out.push({d: b.returned.at, k: 'auta', t: 'Zdanie ' + ((byId('vehicles', b.vehicleId) || {}).plate || '') + (b.returned.home ? ' – pod domem' : ' – na bazę'), s: [b.returned.km ? km(b.returned.km) : '', b.pickup && b.pickup.km && b.returned.km > b.pickup.km ? '+' + new Intl.NumberFormat('pl-PL').format(b.returned.km - b.pickup.km) + ' km' : '', b.returned.note || ''].filter(Boolean).join(' · '), vid: b.vehicleId, pill: b.returned.home ? ['info', 'pod domem'] : null}); });
+    if (b.returned && b.returned.at && b.returned.at >= from) out.push({d: b.returned.at, k: 'auta', t: 'Zdanie ' + ((byId('vehicles', b.vehicleId) || {}).plate || '') + (b.returned.home ? ' – pod domem' : ' – na bazę'), s: [b.returned.km ? km(b.returned.km) : '', b.pickup && b.pickup.km && b.returned.km > b.pickup.km ? '+' + new Intl.NumberFormat('pl-PL').format(b.returned.km - b.pickup.km) + ' km' : '', b.returned.note || ''].filter(Boolean).join(' · '), vid: b.vehicleId, pill: b.returned.home ? ['info', 'pod domem'] : null, fuel: dhFuel(b)}); });
   appFuel().filter(c => (fillDriver(c) || c.driverId)===id && c.date >= from).forEach(c => out.push({d: c.date, k: 'paliwo', t: 'Tankowanie ' + ((byId('vehicles', c.vehicleId) || {}).plate || ''),
     s: [c.liters ? fl(c.liters) : '', c.amount ? new Intl.NumberFormat('pl-PL', {minimumFractionDigits: 2, maximumFractionDigits: 2}).format(c.amount) + ' ' + (c.currency || 'PLN') : '', c.odometer ? 'licznik ' + km(c.odometer) : '', c.station || ''].filter(Boolean).join(' · '),
     vid: c.vehicleId, edit: ['costs', c.id], pill: (c.flags || []).length ? ['bad', 'podejrzane'] : null}));
@@ -113,7 +130,7 @@ function openDrvHistory(id){
   $('#dlg-body').innerHTML = `<div class="field full nt-head"><div class="seg">${[['all', `Wszystko (${all.length})`], ['paliwo', `Tankowania (${cnt('paliwo')})`], ['auta', `Przejęcia i zdania (${cnt('auta')})`], ['usterki', `Usterki (${cnt('usterki')})`]].map(([k, l]) => `<button type="button" class="small ${dhKind===k ? 'on' : ''}" data-dh-k="${k}" data-dh-id="${esc(id)}">${l}</button>`).join('')}</div>
       <div class="seg">${[[30, '30 dni'], [90, '90 dni'], [365, 'rok'], [0, 'wszystko']].map(([n, l]) => `<button type="button" class="small ${dhDays===n ? 'on' : ''}" data-dh-d="${n}" data-dh-id="${esc(id)}">${l}</button>`).join('')}</div></div>
     <div class="field full nt-list">${Object.keys(byDay).map(day => `<div class="dh-day">${fdate(day)}</div>${byDay[day].map(x => `<div class="nt-row" ${x.edit && canEditDoc(x.edit[0], byId(x.edit[0], x.edit[1])) ? `data-edit="${x.edit[0]}" data-id="${esc(x.edit[1])}"` : ''} tabindex="0">
-        <span class="nt-ic">${ic(x.k==='paliwo' ? 'fuel' : x.k==='usterki' ? 'alert' : 'truck')}</span><span class="nt-t"><b>${esc(x.t)}</b>${x.s ? `<span class="sub">${esc(x.s)}</span>` : ''}</span>${x.pill ? `<span class="pill ${x.pill[0]}">${x.pill[1]}</span>` : ''}</div>`).join('')}`).join('') || '<p class="muted sec-empty">Brak wpisów w wybranym okresie.</p>'}</div>`;
+        <span class="nt-ic">${ic(x.k==='paliwo' ? 'fuel' : x.k==='usterki' ? 'alert' : 'truck')}</span><span class="nt-t"><b>${esc(x.t)}</b>${x.s ? `<span class="sub">${esc(x.s)}</span>` : ''}${x.fuel ? `<span class="sub dh-fuel">${ic('fuel')}${esc(x.fuel.txt)}</span>` : ''}</span><span class="dh-pills">${x.fuel && x.fuel.pill ? `<span class="pill ${x.fuel.pill[0]}">${esc(x.fuel.pill[1])}</span>` : ''}${x.pill ? `<span class="pill ${x.pill[0]}">${x.pill[1]}</span>` : ''}</span></div>`).join('')}`).join('') || '<p class="muted sec-empty">Brak wpisów w wybranym okresie.</p>'}</div>`;
   $('#dlg-save').textContent = 'Wróć do karty'; $('#dlg-del').hidden = true; $('#scrim').hidden = false;
 }
 

@@ -2275,3 +2275,5 @@ html.zw-cam-open,html.zw-cam-open body{overflow:hidden}
 .zw-filters #zw-q{flex:1 1 260px;min-width:220px}
 .zw-clin{width:100%;min-width:150px;font-size:14px;padding:6px 8px;border:1px solid transparent;border-radius:8px;background:transparent;color:inherit}
 .zw-clin:hover,.zw-clin:focus{border-color:var(--line-2);background:var(--surface)}
+.dh-fuel{display:flex;align-items:center;gap:6px;color:var(--ink)!important;font-weight:500}.dh-fuel svg{width:14px;height:14px;flex:none}
+.dh-pills{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
