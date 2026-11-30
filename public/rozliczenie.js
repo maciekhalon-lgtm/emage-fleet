@@ -39,7 +39,9 @@ function settleRange(a, b){
     const card = netSum(own.filter(c => c.virtual));
     let ins = 0, lease = 0;
     months.forEach(m => {
-      ins += insShare(v, m) + netSum(myIns.filter(c => c.date.slice(0, 7) <= m && c.date.slice(0, 7) >= ymAdd(m, -11))) / 12;
+      // składka z danych polisy ma pierwszeństwo – wpisy „Ubezpieczenie” z tego samego okresu nie dodają się drugi raz
+      const pol = insShare(v, m);
+      ins += pol > 0 ? pol : netSum(myIns.filter(c => c.date.slice(0, 7) <= m && c.date.slice(0, 7) >= ymAdd(m, -11))) / 12;
       const [mf, mt] = setlRange(m);
       lease += typeof contractMonthCost==='function' ? contractMonthCost(v.id, mf, mt, own.filter(c => c.date >= mf && c.date <= mt)) : 0;
     });

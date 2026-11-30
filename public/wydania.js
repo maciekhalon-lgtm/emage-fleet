@@ -131,6 +131,11 @@ async function saveHandover({id, kind, vehicleId, minKm, items}){
   { const chk = odoInputCheck(kmV, minKm); if (chk && chk.hard){ $('#ho-km').focus(); return warn(chk.hard); }
     if (chk && chk.soft && kmV < minKm && w.dataset.low!==String(kmV)){ w.dataset.low = String(kmV); $('#ho-km').focus(); return warn(chk.soft); }
     if (chk && chk.soft && kmV >= minKm && kmV - minKm <= 2000 && w.dataset.odd!==String(kmV)){ w.dataset.odd = String(kmV); $('#ho-km').focus(); return warn(chk.soft); } }
+  // zdanie: licznik taki sam jak przy przejęciu – zwykle przepisany stan z przejęcia; podpowiedź z GPS
+  if (kind==='return' && minKm && kmV===minKm && w.dataset.zero!==String(kmV)){ w.dataset.zero = String(kmV); $('#ho-km').focus();
+    const g = (S.gpsOdometer || []).filter(x => x.vehicleId===vehicleId && Number(x.km) > 0).sort((a, b) => a.day < b.day ? 1 : -1)[0];
+    const est = g ? Math.round(Number(g.km) + ((typeof gpsAtIdx==='function' ? gpsAtIdx().off.get(vehicleId) : 0) || 0)) : null;
+    return warn(`Licznik taki sam jak przy przejęciu (${km(minKm)}) – przejechałeś 0 km?${est && est - minKm > 20 ? ` Według GPS auto ma ok. ${km(est)}.` : ''} Wpisz stan licznika z deski rozdzielczej. Jeśli auto naprawdę nie jechało, kliknij jeszcze raz.`); }
   // przejęcie: licznik dużo wyższy niż przy ostatnim zdaniu – zwykle literówka albo przejęcie wpisywane dopiero po kilku godzinach jazdy
   if (kind==='pickup' && minKm && kmV - minKm > 50 && kmV - minKm <= 2000){ if (!w.dataset.far){ w.dataset.far = '1'; $('#ho-km').focus();
     return warn(`Sprawdź licznik – przy ostatnim zdaniu auta było ${km(minKm)}, a wpisujesz ${km(kmV)} (o ${new Intl.NumberFormat('pl-PL').format(kmV - minKm)} km więcej). Jeśli wyjechałeś już wcześniej, wpisz stan licznika z chwili przejęcia. Jeśli wszystko się zgadza – kliknij jeszcze raz.`); } }

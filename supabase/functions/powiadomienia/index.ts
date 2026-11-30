@@ -588,6 +588,11 @@ async function geotabSync(sb: any, key: (k: string) => string, days: number, fue
    z Geotab → wpisy work_events (źródło 'gps'). Dni poprawione ręcznie (wpisy 'manual') zostają bez zmian.
    body.dry = true – tylko zwraca wyliczone wpisy, nic nie zapisuje; body.booking – jedno przejęcie. */
 let bordersCache: Country[] | null = null;
+/* północ w Polsce dla daty RRRR-MM-DD (czas zimowy i letni) */
+function warsawMidnight(iso: string){
+  const u = Date.parse(iso + 'T00:00:00Z'), f = new Intl.DateTimeFormat('en-GB', {timeZone: 'Europe/Warsaw', hour: '2-digit', hour12: false}).format(new Date(u));
+  return u - (Number(f) % 24) * 3600000;   // o 00:00 UTC w Polsce jest 01:00 (zima) albo 02:00 (lato)
+}
 async function workConn(sb: any, key: (k: string) => string){
   const db = key('GEOTAB_DATABASE'), user = (Deno.env.get('GEOTAB_USER') || '').trim(), pass = (Deno.env.get('GEOTAB_PASSWORD') || '').trim();
   if (!db || !user || !pass) return null;
@@ -618,7 +623,7 @@ async function workSync(sb: any, key: (k: string) => string, opt: {dry?: boolean
   const {data: cfg} = await sb.from('settings').select('value').eq('key', 'workcard').maybeSingle();
   const from = String((cfg && cfg.value && cfg.value.from) || '2026-11-28');
   let q = sb.from('bookings').select('id, vehicle_id, driver_id, pickup_ts, return_ts, return_km').not('pickup_ts', 'is', null);
-  q = opt.booking ? q.eq('id', opt.booking) : q.gte('pickup_ts', from + 'T00:00:00+01:00');
+  q = opt.booking ? q.eq('id', opt.booking) : q.gte('pickup_ts', new Date(warsawMidnight(from)).toISOString());
   const {data: all} = await q.order('pickup_ts', {ascending: false}).limit(opt.limit || 400);
   const ids0 = (all || []).map((b: Row) => b.id);
   const have: Row[] = [];   // stronami – serwer zwraca najwyżej 1000 wierszy naraz
@@ -672,7 +677,7 @@ async function workHistory(sb: any, key: (k: string) => string, opt: {vehicle: s
   const cn = await workConn(sb, key); if (!cn) return {work: 'brak sekretów Geotab'};
   const {rpc, host, cred, devOf} = cn, dev = devOf.get(opt.vehicle);
   if (!dev) return {vehicle: opt.vehicle, work: 'auto bez lokalizatora'};
-  const W = (iso: string, h: number) => Date.parse(new Date(Date.parse(iso + 'T00:00:00Z')).toISOString()) + h * 3600000 - 3600000;   // północ czasu polskiego (zima) + h
+  const W = (iso: string, h: number) => warsawMidnight(iso) + h * 3600000;   // północ czasu polskiego + h
   const t0 = W(opt.from, 0), t1 = W(addDays(opt.to, 1), 0);
   const trips: Row[] = await rpc(host, 'Get', {typeName: 'Trip', credentials: cred, resultsLimit: 5000, search: {deviceSearch: {id: dev}, fromDate: new Date(t0).toISOString(), toDate: new Date(t1).toISOString()}});
   const tr: WorkTrip[] = (trips || []).filter((t: Row) => t.start && t.stop).map((t: Row) => ({start: Date.parse(t.start), stop: Date.parse(t.stop), km: Number(t.distance) || 0,
@@ -826,8 +831,9 @@ async function fuelWatch(sb: any, key: (k: string) => string, send: (u: string, 
   const dd = (ms: number) => new Date(ms).toLocaleDateString('pl-PL', {timeZone: 'Europe/Warsaw', day: '2-digit', month: '2-digit'});
   const sent: Row[] = [];
   for (const d of found){
-    const {data: ex} = await sb.from('events').select('id').eq('kind', 'upust').eq('vehicle_id', d.vid).gte('at', new Date(d.a - 60000).toISOString()).limit(1);
-    if (ex && ex.length) continue;   // ten postój już zgłoszony
+    const key0 = `Postój ${dd(d.a)} ${hm(d.a)}`;   // znacznik postoju – jeden postój = jedno zdarzenie
+    const {data: ex} = await sb.from('events').select('id').eq('kind', 'upust').eq('vehicle_id', d.vid).like('body', key0 + '%').gte('at', new Date(d.a - 86400000).toISOString()).limit(1);
+    if (ex && ex.length) continue;
     const {data: bk} = await sb.from('bookings').select('driver_id, pickup_ts, return_ts').eq('vehicle_id', d.vid).not('pickup_ts', 'is', null).lte('pickup_ts', new Date(d.a).toISOString()).order('pickup_ts', {ascending: false}).limit(1);
     const b0 = bk && bk[0], drv = b0 && (!b0.return_ts || Date.parse(b0.return_ts) >= d.a - 3600000) ? b0.driver_id : null;
     let place = '';
@@ -836,7 +842,7 @@ async function fuelWatch(sb: any, key: (k: string) => string, send: (u: string, 
       place = near && near.km <= 0.5 ? `przy: ${near.c.name}` : `GPS ${(d.lat as number).toFixed(5)}, ${(d.lng as number).toFixed(5)}`;
     }
     const title = `Możliwy upust paliwa: ${d.plate} (−${d.litres.toFixed(1).replace('.', ',')} l)`;
-    const body = `Postój ${dd(d.a)} ${hm(d.a)}–${d.ongoing ? 'nadal stoi' : hm(d.b)} · ${Math.round(d.before)}% → ${Math.round(d.after)}%${place ? ' · ' + place : ''}`;
+    const body = `${key0}–${d.ongoing ? 'nadal stoi' : hm(d.b)} · ${Math.round(d.before)}% → ${Math.round(d.after)}%${place ? ' · ' + place : ''}`;
     const ins = await sb.from('events').insert({kind: 'upust', vehicle_id: d.vid, driver_id: drv, title: title.slice(0, 200), body: body.slice(0, 500), alert: true});
     if (ins.error){ sent.push({plate: d.plate, error: ins.error.message}); continue; }
     for (const u of fleet) await send(u.id, {title: title.slice(0, 120), body: body.slice(0, 300), url: './', tag: 'upust-' + d.vid});
@@ -942,6 +948,13 @@ Deno.serve(async (req) => {
     let work: unknown, fuel: unknown;
     try { work = await workSync(sb, key, {dry: !!body.dry, booking: body.booking ? String(body.booking) : undefined, limit: Number(body.limit) || undefined}); }
     catch (e) { work = {work: 'błąd: ' + String((e as Error).message || e)}; }
+    // „Przywróć dane z GPS” na karcie pracy dla dni z grafiku (bez przejęcia) – kolejka w settings 'workcard'.redo
+    if (!body.dry && !body.booking){ try {
+      const {data: wc} = await sb.from('settings').select('value').eq('key', 'workcard').maybeSingle(), val = (wc && wc.value) || {}, redo: Row[] = Array.isArray(val.redo) ? val.redo : [];
+      if (redo.length){ const now = redo.slice(0, 3), rest = redo.slice(3);
+        for (const x of now) if (x && x.vehicle && x.from && x.to) await workHistory(sb, key, {vehicle: String(x.vehicle), from: String(x.from), to: String(x.to)});
+        await sb.from('settings').update({value: {...val, redo: rest}}).eq('key', 'workcard'); (work as Row).redo = now.length; }
+    } catch (e) { (work as Row).redo = 'błąd: ' + String((e as Error).message || e); } }
     if (!body.dry && !body.booking){ try { fuel = await fuelWatch(sb, key, send); } catch (e) { fuel = {fuelWatch: 'błąd: ' + String((e as Error).message || e)}; } }
     return json(fuel ? {...(work as Row), fuel} : work);
   }

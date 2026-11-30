@@ -71,10 +71,11 @@ async function zwAdd(raw, src){
   zwLastCode = code; zwLastAt = Date.now();
   const drv = myDriverId(); if (!drv){ toast('Twoje konto nie jest połączone z kierowcą – poproś kierownika floty.'); return false; }
   const act = typeof myActive==='function' ? myActive() : null;
-  const dup = (S.returns || []).find(r => r.code===code);
+  let dup = (S.returns || []).some(r => r.code===code);
+  if (!dup){ try { const {data} = await sb.rpc('return_code_seen', {p_code: code}); dup = Number(data) > 0; } catch(_){} }   // skan u innego kierowcy (migracja 077)
   try {
     await db.collection('returns').doc().set({code, scannedAt: new Date().toISOString(), driverId: drv, vehicleId: act ? act.vehicleId : null, bookingId: act ? act.id : null, src, note: '', status: 'u_kierowcy', handedAt: null, waybillId: null, clientId: zwCl ? zwCl.id : null, clientName: zwCl ? zwCl.name : null});
-    zwLast = {code, at: Date.now(), dup: !!dup, cl: zwCl ? zwCl.name : ''}; zwBeep(!dup);
+    zwLast = {code, at: Date.now(), dup, cl: zwCl ? zwCl.name : ''}; zwBeep(!dup);
     zwCamMsg();
     if (!$('#zw-cam')) render();
     return true;

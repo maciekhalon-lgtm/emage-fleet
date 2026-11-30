@@ -18,7 +18,7 @@ async function wcLoad(drv, month, force){
   const [y, m] = month.split('-').map(Number), from = new Date(Date.UTC(y, m - 1, 1) - 2 * 864e5).toISOString(), to = new Date(Date.UTC(y, m, 1) + 864e5).toISOString();
   const {data, error} = await sb.from('work_events').select('*').eq('driver_id', drv).gte('start_ts', from).lt('start_ts', to).order('start_ts');
   if (error) throw error;
-  const rows = (data || []).map(r => ({id: r.id, bookingId: r.booking_id, vehicleId: r.vehicle_id, kind: r.kind, start: r.start_ts, end: r.end_ts, country: r.country, crossCountry: r.cross_country, crossTs: r.cross_ts, km: r.km, source: r.source}));
+  const rows = (data || []).map(r => ({id: r.id, bookingId: r.booking_id, vehicleId: r.vehicle_id, kind: r.kind, start: r.start_ts, end: r.end_ts, country: r.country, crossCountry: r.cross_country, crossTs: r.cross_ts, km: r.km, source: r.source, note: r.note}));
   wcCache.set(k, rows); return rows;
 }
 /* wiersze karty: wpisy podzielone o północy (czas polski), tylko dni z wybranego miesiąca */
@@ -125,8 +125,14 @@ document.addEventListener('click', async e => {
   if (e.target.closest('[data-wc-xlsx]')) return wcExport();
   if (e.target.closest('[data-wc-reload]')){ wcCache.delete(wcDrv + '|' + wcMonth); return render(); }
   if (e.target.closest('[data-wc-restore]') && P().manage){
-    const rows = wcCache.get(wcDrv + '|' + wcMonth) || [], bks = [...new Set(rows.filter(r => r.source==='manual' && r.bookingId).map(r => r.bookingId))];
+    const rows = wcCache.get(wcDrv + '|' + wcMonth) || [], man = rows.filter(r => r.source==='manual' && r.bookingId), bks = [...new Set(man.map(r => r.bookingId))];
+    // dni z grafiku bez przejęcia (uzupełnione wstecz z GPS) przelicza funkcja: kolejka settings 'workcard'.redo (auto + miesiąc)
+    const hist = [...new Set(man.filter(r => r.note==='gps-historia' && r.vehicleId).map(r => r.vehicleId))];
     try { if (bks.length){ const {error} = await sb.from('work_events').delete().in('booking_id', bks).eq('source', 'manual'); if (error) throw error; }
+      if (hist.length){ const [y, m] = wcMonth.split('-').map(Number), from = wcMonth + '-01', to = wcMonth + '-' + String(new Date(y, m, 0).getDate()).padStart(2, '0');
+        const {data: cw, error: e1} = await sb.from('settings').select('value').eq('key', 'workcard').maybeSingle(); if (e1) throw e1;
+        const val = (cw && cw.value) || {}; if (!val.from) throw new Error('brak ustawień karty pracy');   // nie nadpisujemy początku karty
+        const {error: e2} = await sb.from('settings').update({value: {...val, redo: [...(Array.isArray(val.redo) ? val.redo : []), ...hist.map(v => ({vehicle: v, from, to}))]}}).eq('key', 'workcard'); if (e2) throw e2; }
       wcCache.delete(wcDrv + '|' + wcMonth); toast('Przywrócono – dane z GPS uzupełnią się w ciągu ok. 15 minut'); render(); }
     catch(err){ toast('Nie udało się: ' + (err.message || err)); }
   }

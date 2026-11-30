@@ -40,6 +40,11 @@ function attentionItems(serviceOnly){
   if ((P().manage || P().bookings==='rw') && typeof bookingDayIssue==='function') [today(), addDays(today(), 1)].forEach((d, k) => S.bookings.filter(b => !b.returned && !b.pickup && b.from<=d && b.to>=d).forEach(b => {
     const iss = bookingDayIssue(b, d).filter(x => !(blockedIds.has(b.vehicleId) && x.includes(' auta '))); if (!iss.length) return;   // blokada auta jest już wyżej
     out.push({w: k ? 1 : 0, html: attRow('bad', b.vehicleId, `${k ? 'Jutro' : 'Dziś'} w grafiku: ${esc(crewName(b))}`, esc(iss.join(' · ')), canEditDoc('bookings', b) ? `<button class="small" data-edit="bookings" data-id="${esc(b.id)}">Zmień przydział</button>` : '')}); }));
+  // auto przejęte i niezdane dłużej niż 24 h – liczy się kierowcy jako kolejne dni w trasie i godziny na karcie pracy
+  if (!serviceOnly && P().manage) S.bookings.filter(b => b.pickup && !b.returned && b.pickupTs && Date.now() - new Date(b.pickupTs).getTime() > 24 * 36e5).forEach(b => {
+    const h = Math.floor((Date.now() - new Date(b.pickupTs).getTime()) / 36e5), when = new Date(b.pickupTs).toLocaleString('pl-PL', {timeZone: 'Europe/Warsaw', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
+    out.push({w: 1, html: attRow('bad', b.vehicleId, `Niezdane od ${h >= 48 ? Math.floor(h / 24) + ' dni' : h + ' h'}: ${esc(crewName(b))}`, `przejęte ${esc(when)} – jeśli kierowca już nie jedzie, zdaj auto w jego imieniu albo popraw przydział`,
+      canEditDoc('bookings', b) ? `<button class="small" data-edit="bookings" data-id="${esc(b.id)}">Otwórz przydział</button>` : '')}); });
   const tr = tireReminder();
   if (tr) out.push({w: tr.urgent ? 1 : 3, html: attRow(tr.urgent ? 'bad' : 'warn', '', `${tr.list.length} ${isPlural(tr.list.length,'auto','auta','aut')} ${tr.txt}`, tr.list.slice(0, 8).map(v => esc(v.plate)).join(', ') + (tr.list.length > 8 ? '…' : ''), canCreate('serviceEntries') ? `<button class="small" data-new="serviceEntries">Wpis serwisowy</button>` : '')});
   // nowe moduły (027–029): zużyte / stare opony na aucie, gaśnica po terminie lub brak, koniec umowy i limit km
