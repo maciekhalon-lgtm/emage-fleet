@@ -135,7 +135,8 @@ async function renewAfterSave(rn, deadlineId){
 }
 
 
-/* Tempo jazdy auta: km z ostatnich 60 dni podzielone przez liczbę dni, z których są odczyty (GPS, a bez GPS – wszystkie liczniki).
+const PACE_DAYS = 14;   // okno do tempa jazdy (prognoza terminów na km)
+/* Tempo jazdy auta: km z ostatnich 14 dni (PACE_DAYS) podzielone przez liczbę dni, z których są odczyty (GPS, a bez GPS – wszystkie liczniki).
    Mniej niż 7 dni danych = za mało, żeby prognozować. → {rate (km/dzień), days, km} albo null */
 let vehPaceMemo = {k: '', m: new Map()};
 function vehPace(vid){
@@ -144,7 +145,7 @@ function vehPace(vid){
   if (vehPaceMemo.m.has(vid)) return vehPaceMemo.m.get(vid);
   let res = null;
   if (typeof odoRange==='function'){
-    const t = today(), r = odoRange(vid, addDays(t, -60), t, 'gps'), a = r && (r.anchor || r.first), z = r && r.last;
+    const t = today(), r = odoRange(vid, addDays(t, -PACE_DAYS), t, 'gps'), a = r && (r.anchor || r.first), z = r && r.last;
     const days = a && z ? diffDays(String(a.d).slice(0, 10), String(z.d).slice(0, 10)) : 0;
     if (r && r.km > 0 && days >= 7) res = {rate: r.km / days, days, km: r.km};
   }
@@ -187,5 +188,5 @@ function deadlinePlan(){
         ${vPlate(d.vehicleId)}
         <span class="pl-t"><b>${esc(d.type)}</b><span class="sub">${e.byKm ? `prognoza wg przebiegu: ${km(d.kmDue)} (jeździ ok. ${Math.round(e.rate)} km/dzień)` : d.kmDue ? `${d.date ? 'albo ' : ''}przy ${km(d.kmDue)}` : 'termin kalendarzowy'}</span></span>
         ${canEditDoc('deadlines', d) && d.type!=='Koniec gwarancji' ? `<button class="small" data-renew="${esc(d.id)}">Wykonane</button>` : ''}</div>`).join('')}</div>`; }).join('');
-  return `<p class="muted small" style="margin:0">Terminy „na kilometry” (olej, rozrząd, przegląd gwarancyjny) są przeliczone na datę według tego, ile auto jeździło w ostatnich 60 dniach (liczone z dni, z których są dane – minimum 7). Termin „data albo km” – liczy się to, co wypadnie wcześniej.</p><div class="panel pl">${html}</div>`;
+  return `<p class="muted small" style="margin:0">Terminy „na kilometry” (olej, rozrząd, przegląd gwarancyjny) są przeliczone na datę według tego, ile auto jeździło w ostatnich 14 dniach (liczone z dni, z których są dane – minimum 7). Termin „data albo km” – liczy się to, co wypadnie wcześniej.</p><div class="panel pl">${html}</div>`;
 }
