@@ -70,12 +70,12 @@ function viewRequests(){
   const row = x => `<label class="wo-item ${x.cls}" ${x.issue ? `data-issue-row="${esc(x.issue.id)}"` : ''}><input type="checkbox" data-wo-pick="${esc(x.key)}" ${woPicked.has(x.key) ? 'checked' : ''}>
       <span class="wo-t"><b>${esc(x.title)}</b>${x.issue && typeof isAccident==='function' && isAccident(x.issue) ? ' <span class="pill bad">szkoda</span>' : ''}<span class="sub">${x.sub}</span>${x.issue && x.issue.description ? `<span class="sub">${esc(String(x.issue.description).slice(0, 160))}</span>` : ''}${x.issue ? photoStrip(x.issue.photos) : ''}</span>
       <span class="wo-p"><span class="pill ${x.kind==='usterka' ? 'off' : 'info'}">${WO_KIND[x.kind]}</span>${x.sev ? `<span class="pill ${x.cls}">${esc(x.sev)}</span>` : ''}</span>
-      <span class="wo-a">${x.issue && canEditDoc('issues', x.issue) ? `<button type="button" class="small ghost" data-edit="issues" data-id="${esc(x.issue.id)}">Otwórz zgłoszenie</button>` : x.deadline ? `<button type="button" class="small ghost" data-edit="deadlines" data-id="${esc(x.deadline.id)}">Termin</button>` : ''}</span></label>`;
+      <span class="wo-a">${x.issue && canEditDoc('issues', x.issue) ? `<button type="button" class="small" data-wo-noorder="${esc(x.issue.id)}" title="Np. uzupełniona apteczka – zamyka zgłoszenie bez zlecenia do warsztatu">${ic('check')}Załatwione</button><button type="button" class="small ghost" data-edit="issues" data-id="${esc(x.issue.id)}">Otwórz zgłoszenie</button>` : x.deadline ? `<button type="button" class="small ghost" data-edit="deadlines" data-id="${esc(x.deadline.id)}">Termin</button>` : ''}</span></label>`;
   const groups = vids.map(vid => { const v = byId('vehicles', vid) || {}, xs = byV[vid], all = xs.every(x => woPicked.has(x.key));
     return `<div class="panel wo-veh"><div class="sec-head">${plate(v.plate || '?')}<span class="muted small">${esc([v.make, v.model].filter(Boolean).join(' '))}</span>
       <span class="wo-vbtn"><button type="button" class="small ghost" data-wo-all="${esc(vid)}">${all ? 'Odznacz' : 'Zaznacz wszystkie'}</button></span></div>${xs.map(row).join('')}</div>`; }).join('');
   const n = woPicked.size, cars = new Set(items.filter(x => woPicked.has(x.key)).map(x => x.vid)).size;
-  const bar = n ? `<div class="wo-bar-fix"><span><b>${n}</b> ${isPlural(n, 'pozycja', 'pozycje', 'pozycji')} · ${cars} ${isPlural(cars, 'auto', 'auta', 'aut')}</span><button type="button" class="ghost small" data-wo-clear>Wyczyść</button><button type="button" class="primary" data-wo-make>${ic('clip')}Zrób zlecenie</button></div>` : '';
+  const bar = n ? `<div class="wo-bar-fix"><span><b>${n}</b> ${isPlural(n, 'pozycja', 'pozycje', 'pozycji')} · ${cars} ${isPlural(cars, 'auto', 'auta', 'aut')}</span><button type="button" class="ghost small" data-wo-clear>Wyczyść</button>${items.some(x => woPicked.has(x.key) && x.issue) ? `<button type="button" class="small" data-wo-noorder="*">${ic('check')}Załatwione bez zlecenia</button>` : ''}<button type="button" class="primary" data-wo-make>${ic('clip')}Zrób zlecenie</button></div>` : '';
   const done = S.issues.filter(i => i.status==='naprawione').sort((a, b) => (b.resolvedAt || b.date).localeCompare(a.resolvedAt || a.date));
   const doneHtml = `<details class="panel fold" ${woShowDone ? 'open' : ''} data-wo-done><summary class="sec-head"><h3>Naprawione</h3><span class="count">${done.length}</span></summary>${woShowDone ? `<div class="dl">${done.slice(0, 60).map(i => issueRow(i)).join('')}</div>` : ''}</details>`;
   return head + (groups || `<div class="panel"><div class="empty"><p>Nic do zrobienia – brak otwartych usterek, informacji serwisowych i zbliżających się wymian oleju i rozrządu.</p></div></div>`) + doneHtml + bar;
@@ -284,6 +284,18 @@ function woForVehicle(vid){
   if (!keys.length) return toast('To auto nie ma otwartych zgłoszeń ani zbliżających się wymian oleju i rozrządu. Dodaj informację serwisową.');
   openWoMake(keys);
 }
+/* zgłoszenie załatwione bez zlecenia do warsztatu (np. uzupełniona apteczka, kamizelka, trójkąt) – zamyka usterkę z adnotacją */
+async function woNoOrder(id){
+  const all = id==='*', ids = all ? woTodo().filter(x => woPicked.has(x.key) && x.issue && canEditDoc('issues', x.issue)).map(x => x.issue.id) : [id];
+  if (!ids.length) return toast('Zaznacz zgłoszenia usterek – terminów serwisowych nie da się tak zamknąć');
+  const skip = all ? [...woPicked].filter(k => k.startsWith('d:')).length : 0;
+  if (!confirmTwice('noorder' + ids.join(','), `Kliknij jeszcze raz, żeby zamknąć ${ids.length} ${isPlural(ids.length, 'zgłoszenie', 'zgłoszenia', 'zgłoszeń')} bez zlecenia`)) return;
+  try {
+    for (const i of ids){ const is = byId('issues', i), note = [is && is.repairNote, `Załatwione bez zlecenia (${fdate(today())})`].filter(Boolean).join(' · ');
+      await db.collection('issues').doc(i).update({status: 'naprawione', resolvedAt: today(), repairNote: note.slice(0, 500), updatedAt: new Date().toISOString(), ...(myId ? {updatedBy: myId} : {})}); woPicked.delete('i:' + i); }
+    toast(`Zamknięto ${ids.length} ${isPlural(ids.length, 'zgłoszenie', 'zgłoszenia', 'zgłoszeń')} bez zlecenia${skip ? ` · ${skip} ${isPlural(skip, 'termin został', 'terminy zostały', 'terminów zostało')} zaznaczone` : ''}`); render();
+  } catch(err){ handleWriteErr(err); }
+}
 const woCount = () => woOn() ? S.workOrders.filter(o => o.status==='otwarte').length : 0;
 
 document.addEventListener('change', e => {
@@ -292,11 +304,12 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('[data-wo-done]')){ const o = e.target.open; if (o!==woShowDone){ woShowDone = o; render(); } } }, true);
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-svc-info],[data-wo-all],[data-wo-clear],[data-wo-make],[data-wo-print],[data-wo-finish],[data-wo-cancel],[data-wo-veh]'); if (!t || t.closest('#dialog')) return;
+  const t = e.target.closest('[data-wo-noorder],[data-svc-info],[data-wo-all],[data-wo-clear],[data-wo-make],[data-wo-print],[data-wo-finish],[data-wo-cancel],[data-wo-veh]'); if (!t || t.closest('#dialog')) return;
   e.preventDefault();
   if (t.dataset.svcInfo!==undefined) return openSvcInfo(t.dataset.svcInfo || '');
   if (t.dataset.woAll){ const ks = woTodo().filter(x => x.vid===t.dataset.woAll).map(x => x.key), all = ks.every(k => woPicked.has(k)); ks.forEach(k => all ? woPicked.delete(k) : woPicked.add(k)); render(); return; }
   if (t.dataset.woClear!==undefined){ woPicked.clear(); render(); return; }
+  if (t.dataset.woNoorder) return woNoOrder(t.dataset.woNoorder);
   if (t.dataset.woMake!==undefined) return openWoMake([...woPicked]);
   if (t.dataset.woPrint) return printWorkOrders(t.dataset.woPrint);
   if (t.dataset.woFinish) return openWoFinish(t.dataset.woFinish);
