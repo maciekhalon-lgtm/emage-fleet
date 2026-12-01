@@ -72,10 +72,21 @@ function rkVehLegsRaw(vid){
   out.odd = odd;
   return out;
 }
+/* licznik GPS auta na koniec dnia (dzienny odczyt z lokalizatora) */
+function rkGpsDayEnd(vid, day){ const g = (S.gpsOdometer || []).find(x => x.vehicleId===vid && x.day===day && Number(x.km) > 0); return g ? Number(g.km) : null; }
 function rkLegs(from, to, odd){
   const out = [];
-  const s0 = settleStart();   // odcinek zaczęty przed początkiem rozliczeń, a zamknięty po nim – nie liczy się
-  S.vehicles.forEach(v => { const L = rkVehLegs(v.id); (odd ? L.odd || [] : L).forEach(x => { if (x.date >= from && x.date <= to && !(x.d0 < s0 && x.date >= s0)) out.push(x); }); });
+  // odcinek zaczęty przed początkiem rozliczeń, a zamknięty po nim: liczy się tylko jego część od początku rozliczeń
+  // (km od licznika GPS z końca dnia przed startem, litry w tej samej proporcji); bez odczytu GPS – cały odcinek pomijamy
+  const s0 = settleStart();
+  S.vehicles.forEach(v => { const L = rkVehLegs(v.id); (odd ? L.odd || [] : L).forEach(x => {
+    if (x.date < from || x.date > to) return;
+    if (!(x.d0 < s0 && x.date >= s0)) return out.push(x);
+    const m = rkGpsDayEnd(x.vid, addDays(s0, -1));
+    if (m==null || m >= x.z - 1) return;
+    if (m <= x.a) return out.push(x);
+    const f = (x.z - m) / (x.z - x.a); out.push({...x, km: x.km * f, l: x.l * f, a: m, d0: s0, part: true});
+  }); });
   return out;
 }
 /* Spalanie kierowców: każdy odcinek auta dzielimy między kierowców według km, które faktycznie przejechali
