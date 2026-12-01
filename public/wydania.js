@@ -56,6 +56,7 @@ function openHandover(id, kind, vehicleId){
       <span class="muted small">Punkt z uwagą trafi do serwisu jako zgłoszenie usterki.</span></div>` : '';
   const where = kind==='return' ? `<div class="field full ho-where" id="ho-where"><span class="label">Gdzie zdajesz auto?</span>
       <div class="ho-where-b"><button type="button" class="ho-pl" data-ho-place="baza">${ic('truck')}<b>Na bazę</b><span>auto wraca na bazę firmy</span></button>
+      <button type="button" class="ho-pl" data-ho-place="straszyn">${ic('pin')}<b>Straszyn</b><span>auto zostaje w Straszynie</span></button>
       <button type="button" class="ho-pl" data-ho-place="dom">${ic('home')}<b>Pod dom</b><span>auto zostaje pod Twoim domem</span></button></div></div>` : '';
   $('#dlg-body').innerHTML = where + `<div class="ho-rest" ${kind==='return' ? 'hidden' : ''}>
     <div class="field full"><span class="ho-car">${plate(v.plate)} <b>${esc(v.make)} ${esc(v.model)}</b></span>
@@ -82,11 +83,12 @@ function openHandover(id, kind, vehicleId){
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-ho-place],[data-ho-replace]'); if (!t || !editing || editing.col!=='handover') return;
   if (t.dataset.hoReplace!==undefined){ $('#ho-where').hidden = false; $('.ho-rest').hidden = true; $('#dlg-save').hidden = true; return; }
-  editing.home = t.dataset.hoPlace==='dom';
+  editing.place = t.dataset.hoPlace; editing.home = editing.place==='dom';
   $('#ho-where').hidden = true; $('.ho-rest').hidden = false; $('#dlg-save').hidden = false;
-  $('#dlg-save').textContent = editing.home ? 'Zdaj pod domem' : 'Zdaj na bazę';
+  const PL = {baza: ['Zdaj na bazę', 'Na bazę', 'ok'], dom: ['Zdaj pod domem', 'Pod domem', 'info'], straszyn: ['Zdaj w Straszynie', 'Straszyn', 'ok']}[editing.place] || ['Zdaj na bazę', 'Na bazę', 'ok'];
+  $('#dlg-save').textContent = PL[0];
   let tag = $('#ho-where-tag'); if (!tag){ tag = document.createElement('div'); tag.id = 'ho-where-tag'; tag.className = 'field full'; $('.ho-rest').prepend(tag); }
-  tag.innerHTML = `<span class="pill ${editing.home ? 'info' : 'ok'}">${editing.home ? 'Pod domem' : 'Na bazę'}</span> <button type="button" class="small ghost" data-ho-replace>zmień</button>`;
+  tag.innerHTML = `<span class="pill ${PL[2]}">${PL[1]}</span> <button type="button" class="small ghost" data-ho-replace>zmień</button>`;
   setTimeout(() => $('#ho-km')?.focus(), 20);
 });
 /* stan baku: pełny / niepełny (obowiązkowe) */
@@ -118,7 +120,7 @@ document.addEventListener('change', e => {
 });
 
 async function saveHandover({id, kind, vehicleId, minKm, items}){
-  const home = !!(editing && editing.home);   // wybór z kroku 1 (na bazę / pod dom)
+  const home = !!(editing && editing.home), place = (editing && editing.place) || (home ? 'dom' : 'baza');   // wybór z kroku 1 (na bazę / Straszyn / pod dom)
   const w = $('#dlg-warn');
   const warn = t => { w.textContent = t; w.hidden = false; };
   const crew = kind==='pickup' && $('#ho-crew') && $('#ho-crew').checked;
@@ -150,8 +152,8 @@ async function saveHandover({id, kind, vehicleId, minKm, items}){
   if (kind==='return' && !navigator.onLine){
     const iss = $('#ho-issue')?.checked ? {title: $('#ho-note').value.trim().slice(0, 120), description: $('#ho-note').value.trim(), severity: $('#ho-sev').value} : null;
     if (iss && !iss.title){ $('#ho-note').focus(); return warn('Opisz usterkę w polu „Uwagi po dniu pracy”.'); }
-    await queueOffline('return', {bookingId: id, vehicleId, rec: {km: kmV, fuel: ($('#ho-fuel') ? $('#ho-fuel').value : null), note: $('#ho-note').value.trim(), at: today(), photos: [], by: myId, home}, issue: iss}, filesOf('ho'));
-    const bk = byId('bookings', id); if (bk) bk.returned = {km: kmV, fuel: ($('#ho-fuel') ? $('#ho-fuel').value : null), note: $('#ho-note').value.trim(), at: today(), photos: [], by: myId, home};   // od razu widać, że auto zdane
+    await queueOffline('return', {bookingId: id, vehicleId, rec: {km: kmV, fuel: ($('#ho-fuel') ? $('#ho-fuel').value : null), note: $('#ho-note').value.trim(), at: today(), photos: [], by: myId, home, place}, issue: iss}, filesOf('ho'));
+    const bk = byId('bookings', id); if (bk) bk.returned = {km: kmV, fuel: ($('#ho-fuel') ? $('#ho-fuel').value : null), note: $('#ho-note').value.trim(), at: today(), photos: [], by: myId, home, place};   // od razu widać, że auto zdane
     closeForm(); render(); return toast('Brak zasięgu – zdanie auta zapisze się samo po odzyskaniu sieci');
   }
   const note = $('#ho-note').value.trim();
@@ -161,7 +163,7 @@ async function saveHandover({id, kind, vehicleId, minKm, items}){
     const photos = await uploadPhotos('ho');
     if (photos === null) return;
     const rec = {km: kmV, fuel: ($('#ho-fuel') ? $('#ho-fuel').value : null), note, at: today(), photos, by: myId};
-    if (kind==='return') rec.home = home;
+    if (kind==='return'){ rec.home = home; rec.place = place; }
     if (kind==='pickup') rec.checklist = checklist;
     let bid = id;
     if (!bid){
@@ -181,7 +183,7 @@ async function saveHandover({id, kind, vehicleId, minKm, items}){
     const bk = byId('bookings', bid) || {};
     const partner = coDriverId ? dName(coDriverId) : (bk.coDriverId ? dName(crewOf(bk).find(d => d!==myDriverId()) || bk.coDriverId) : '');
     if (partner) return toast(kind==='pickup' ? `Przejęto auto – ${partner} musi potwierdzić przejęcie u siebie` : `Zdano pojazd – ${partner} musi potwierdzić zdanie u siebie`);
-    toast(kind==='pickup' ? (issues.length ? `Przejęto auto · zgłoszono ${issues.length} ${isPlural(issues.length,'usterkę','usterki','usterek')}` : 'Przejęto auto – szerokiej drogi!') : (issues.length ? 'Zdano pojazd i zgłoszono usterkę' : (bk.pickup && bk.pickup.km && kmV > bk.pickup.km ? `Zdano pojazd${home ? ' (pod domem)' : ''} – przejechane ${new Intl.NumberFormat('pl-PL').format(kmV - bk.pickup.km)} km. Dziękujemy!` : `Zdano pojazd${home ? ' – zostaje pod Twoim domem' : ''} – dziękujemy`)));
+    toast(kind==='pickup' ? (issues.length ? `Przejęto auto · zgłoszono ${issues.length} ${isPlural(issues.length,'usterkę','usterki','usterek')}` : 'Przejęto auto – szerokiej drogi!') : (issues.length ? 'Zdano pojazd i zgłoszono usterkę' : (bk.pickup && bk.pickup.km && kmV > bk.pickup.km ? `Zdano pojazd${home ? ' (pod domem)' : place==='straszyn' ? ' (Straszyn)' : ''} – przejechane ${new Intl.NumberFormat('pl-PL').format(kmV - bk.pickup.km)} km. Dziękujemy!` : `Zdano pojazd${home ? ' – zostaje pod Twoim domem' : place==='straszyn' ? ' w Straszynie' : ''} – dziękujemy`)));
   } catch(err){ handleWriteErr(err); }
   finally { btn.disabled = false; }
 }

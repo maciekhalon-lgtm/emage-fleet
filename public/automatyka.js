@@ -122,7 +122,7 @@ function schTimes(b, d){
   const pd = b.pickupTs ? schDay(b.pickupTs) : b.pickup && b.pickup.at ? String(b.pickup.at).slice(0, 10) : null;
   const rd = b.returnTs ? schDay(b.returnTs) : b.returned && b.returned.at ? String(b.returned.at).slice(0, 10) : null;
   if (b.pickup && pd===d) out.push({k: 'p', t: schHm(b.pickupTs), txt: `przejęcie${b.pickupTs ? ' ' + schHm(b.pickupTs) : ''}${b.pickup.km ? ' · ' + nf.format(b.pickup.km) + ' km' : ''}${schWho(b.pickup.by) ? ' · ' + schWho(b.pickup.by) : ''}`});
-  if (b.returned && rd===d) out.push({k: 'r', t: schHm(b.returnTs), txt: `zdanie${b.returnTs ? ' ' + schHm(b.returnTs) : ''}${b.returned.km ? ' · ' + nf.format(b.returned.km) + ' km' : ''}${b.returned.home ? ' · pod dom' : ''}${schWho(b.returned.by) ? ' · ' + schWho(b.returned.by) : ''}`});
+  if (b.returned && rd===d) out.push({k: 'r', t: schHm(b.returnTs), txt: `zdanie${b.returnTs ? ' ' + schHm(b.returnTs) : ''}${b.returned.km ? ' · ' + nf.format(b.returned.km) + ' km' : ''}${b.returned.home ? ' · pod dom' : b.returned.place==='straszyn' ? ' · Straszyn' : ''}${schWho(b.returned.by) ? ' · ' + schWho(b.returned.by) : ''}`});
   return out;
 }
 const schSwapHtml = b => b.origVehicleId && b.origVehicleId!==b.vehicleId ? `<i class="sch-swap" title="${esc('Kierowca zmienił auto' + (b.swapReason ? ': ' + b.swapReason : ''))}">zmiana – było ${esc((byId('vehicles', b.origVehicleId) || {}).plate || '?')}</i>` : b.purpose==='Dzień pracy' && b.pickup ? '<i class="sch-self" title="Kierowca sam wziął auto – bez przydziału w grafiku">wziął sam</i>' : '';
