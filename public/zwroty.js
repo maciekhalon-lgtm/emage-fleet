@@ -67,19 +67,26 @@ function zwBeep(ok = true){
 }
 async function zwAdd(raw, src){
   const code = String(raw || '').trim().slice(0, 200); if (!code) return false;
-  if (src==='kamera' && code===zwLastCode && Date.now() - zwLastAt < 2500) return false;   // ten sam kod wciąż w kadrze
+  if (src==='kamera' && code===zwLastCode && Date.now() - zwLastAt < (zwLast && zwLast.blocked && zwLast.code===code ? 8000 : 2500)) return false;   // ten sam kod wciąż w kadrze
   zwLastCode = code; zwLastAt = Date.now();
   const drv = myDriverId(); if (!drv){ toast('Twoje konto nie jest połączone z kierowcą – poproś kierownika floty.'); return false; }
   const act = typeof myActive==='function' ? myActive() : null;
   let dup = (S.returns || []).some(r => r.code===code);
   if (!dup){ try { const {data} = await sb.rpc('return_code_seen', {p_code: code}); dup = Number(data) > 0; } catch(_){} }   // skan u innego kierowcy (migracja 077)
+  if (dup) return zwRejectDup(code);   // jeden zwrot = jeden skan (baza też tego pilnuje – migracja 080)
   try {
     await db.collection('returns').doc().set({code, scannedAt: new Date().toISOString(), driverId: drv, vehicleId: act ? act.vehicleId : null, bookingId: act ? act.id : null, src, note: '', status: 'u_kierowcy', handedAt: null, waybillId: null, clientId: zwCl ? zwCl.id : null, clientName: zwCl ? zwCl.name : null});
-    zwLast = {code, at: Date.now(), dup, cl: zwCl ? zwCl.name : ''}; zwBeep(!dup);
+    zwLast = {code, at: Date.now(), cl: zwCl ? zwCl.name : ''}; zwBeep(true);
     zwCamMsg();
     if (!$('#zw-cam')) render();
     return true;
-  } catch(e){ handleWriteErr(e); zwBeep(false); return false; }
+  } catch(e){ if (/już zeskanowany/i.test(String(e && e.message))) return zwRejectDup(code); handleWriteErr(e); zwBeep(false); return false; }
+}
+function zwRejectDup(code){
+  zwLast = {code, at: Date.now(), blocked: true}; zwBeep(false); zwCamMsg();
+  toast(`Zwrot ${code} był już zeskanowany – nie dodano drugi raz`);
+  if (!$('#zw-cam')) render();
+  return false;
 }
 
 /* ---------- aparat (pełny ekran, poza widokiem – odświeżanie listy nie przerywa skanowania) ---------- */
@@ -93,8 +100,8 @@ function zwLoadLib(){
 function zwCamMsg(){
   const el = $('#zw-cam-last'); if (!el) return;
   const n = (S.returns || []).filter(r => r.status==='u_kierowcy' && r.driverId===myDriverId()).length;
-  el.innerHTML = zwLast ? `<b>${esc(zwLast.code)}</b>${zwLast.cl ? `<span>klient: ${esc(zwLast.cl)}</span>` : ''}${zwLast.dup ? '<span class="pill warn">ten kod już był skanowany</span>' : ''}<span>do zdania: ${n}</span>` : `<span>Nakieruj kod w ramkę${zwCl ? ` · klient: ${esc(zwCl.name)}` : ''}</span>`;
-  const box = $('#zw-cam'); if (box && zwLast && Date.now() - zwLast.at < 600){ box.classList.add('hit'); setTimeout(() => box.classList.remove('hit'), 400); }
+  el.innerHTML = zwLast ? `<b>${esc(zwLast.code)}</b>${zwLast.cl ? `<span>klient: ${esc(zwLast.cl)}</span>` : ''}${zwLast.blocked ? '<span class="pill bad">już zeskanowany – nie dodano</span>' : ''}<span>do zdania: ${n}</span>` : `<span>Nakieruj kod w ramkę${zwCl ? ` · klient: ${esc(zwCl.name)}` : ''}</span>`;
+  const box = $('#zw-cam'); if (box && zwLast && Date.now() - zwLast.at < 600){ const c = zwLast.blocked ? 'miss' : 'hit'; box.classList.add(c); setTimeout(() => box.classList.remove(c), 600); }
 }
 function zwCamStop(){
   if (zwReader){ try { zwReader.reset(); } catch(_){} zwReader = null; }
@@ -155,7 +162,7 @@ function viewMyReturns(){
       <div class="zw-row"><label class="btn ghost zw-photo">${ic('camera')}Zdjęcie kodu<input type="file" accept="image/*" capture="environment" data-zw-photo hidden></label></div>
       <form class="zw-form" data-zw-form autocomplete="off"><label for="zw-code">Albo wpisz kod / zeskanuj czytnikiem i Enter</label>
         <div class="zw-row"><input id="zw-code" inputmode="text" enterkeyhint="done" placeholder="np. 5901234123457"><button class="primary" type="submit">Dodaj</button></div></form>
-      ${zwLast && Date.now() - zwLast.at < 8000 ? `<p class="zw-lastmsg">Dodano: <b>${esc(zwLast.code)}</b>${zwLast.dup ? ' – <span class="neg">ten kod już był skanowany</span>' : ''}</p>` : ''}
+      ${zwLast && Date.now() - zwLast.at < 8000 ? `<p class="zw-lastmsg">${zwLast.blocked ? `<span class="neg">Już zeskanowany – nie dodano:</span> <b>${esc(zwLast.code)}</b>` : `Dodano: <b>${esc(zwLast.code)}</b>`}</p>` : ''}
     </section>
     <section class="panel d-card"><div class="sec-head"><h3>Do zdania na magazyn <span class="muted">(${open.length})</span></h3></div><div class="zw-body">
       ${open.length ? `<ul class="zw-list">${open.map(row).join('')}</ul>

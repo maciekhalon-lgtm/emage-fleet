@@ -2309,3 +2309,4 @@ body:has(#env-bar) .dm-tools{top:calc(86px + var(--sat))}
   .seg:has([data-rk-per]),.seg:has([data-rk-cls]){flex-wrap:wrap!important;overflow:visible!important}
   .zw-sum{grid-template-columns:repeat(3,1fr);gap:6px}.zw-sum>div{padding:8px 10px}.zw-sum b{font-size:20px}.zw-sum span{font-size:11.5px;line-height:1.25}
 }
+.zw-cam.miss .zw-aim{border-color:#e74c3c}
