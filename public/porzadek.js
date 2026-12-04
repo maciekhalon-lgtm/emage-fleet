@@ -283,7 +283,7 @@ async function dqBulkSave(kind, btn){
   if (kind==='tank' && !(val >= 20 && val <= 400)){ toast('Podaj pojemność baku 20–400 l'); return; }
   btn.disabled = true;
   try {
-    for (const v of c[3]) await db.collection('vehicles').doc(v.id).update(kind==='tank' ? {tankL: val} : {tires: val});
+    await dbBulkUpdate('vehicles', c[3].map(v => v.id), kind==='tank' ? {tankL: val} : {tires: val});
     toast(`Uzupełniono ${c[3].length} ${isPlural(c[3].length,'auto','auta','aut')}`);
   } catch(err){ handleWriteErr(err); }
   finally { btn.disabled = false; }

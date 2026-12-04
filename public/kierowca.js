@@ -147,6 +147,7 @@ function viewMyCar(){
       ${myDueNote(v)}
       ${bkOverdue(active) ? `<div class="d-state warn">${ic('alert')}<span>Masz to auto od <b>${active.pickupTs ? new Date(active.pickupTs).toLocaleString('pl-PL', {timeZone: 'Europe/Warsaw', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}) : fdate(active.from)}</b> i go nie zdałeś. Jedziesz dalej tym autem? Jeśli nie – zdaj je teraz.</span></div>
       <button class="d-main" data-continue="${esc(active.id)}">${ic('check')}Jadę dalej</button>` : ''}
+      ${endDayHint(active)}
       <button class="${bkOverdue(active) ? 'd-main ghost' : 'd-main'}" data-ho="return" data-id="${esc(active.id)}">${ic('key')}Zdaj auto</button>
     </section>`;
     const hasDocs = (S.docs || []).some(d => d.vehicleId===v.id);
@@ -475,3 +476,33 @@ document.addEventListener('click', e => { const s = e.target.closest('[data-swap
 document.addEventListener('click', async e => { const c = e.target.closest('[data-continue]'); if (!c) return; e.stopPropagation(); c.disabled = true;
   try { const {error} = await sb.rpc('driver_continue', {p_booking: c.dataset.continue}); if (error) throw error; await refresh('bookings'); toast('Przydział przedłużony do dziś – szerokiej drogi!'); render(); }
   catch(err){ toast('Nie udało się: ' + (err.message || err)); c.disabled = false; } });
+
+/* ---------- propozycja zakończenia dnia: auto stoi ≥ 1 h w Polsce (karta pracy z GPS, odświeżana co 15 min) ---------- */
+const ENDDAY_MIN = 60;
+let endDayMemo = {bid: '', at: 0, since: 0, ctry: null, busy: false};
+function endDayHint(active){
+  if (!optOn('workEvents') || !active || active.returned || !active.pickup) return '';
+  const now = Date.now(), m = endDayMemo;
+  if ((m.bid!==active.id || now - m.at > 3 * 60000) && !m.busy){
+    m.busy = true;
+    sb.from('work_events').select('kind, start_ts, end_ts, country').eq('booking_id', active.id).order('start_ts').then(({data}) => {
+      const rows = data || [], last = rows[rows.length - 1], lj = [...rows].reverse().find(r => r.kind==='jazda');
+      const fresh = last && now - Date.parse(last.end_ts) <= 35 * 60000;
+      const since = fresh && lj && last.kind!=='jazda' ? Date.parse(lj.end_ts) : 0;
+      const changed = since!==m.since || m.bid!==active.id;
+      endDayMemo = {bid: active.id, at: Date.now(), since, ctry: last ? last.country : null, busy: false};
+      if (changed) schedule();
+    }, () => { m.busy = false; m.at = Date.now(); });
+  }
+  if (m.bid!==active.id || !m.since || m.ctry!=='PL') return '';
+  const min = Math.round((now - m.since) / 60000);
+  if (min < ENDDAY_MIN) return '';
+  let skip = ''; try { skip = localStorage.getItem('ef-endday-skip') || ''; } catch(e){}
+  if (skip===active.id + ':' + m.since) return '';
+  const hm = new Date(m.since).toLocaleTimeString('pl-PL', {timeZone: 'Europe/Warsaw', hour: '2-digit', minute: '2-digit'});
+  return `<div class="d-state warn d-endday">${ic('pin')}<span>Auto stoi od <b>${hm}</b> (${Math.floor(min / 60)} h ${min % 60} min) w Polsce. Kończysz dzień? Zdaj auto.</span></div>
+    <div class="d-endday-btns"><button class="d-main" data-ho="return" data-id="${esc(active.id)}">${ic('check')}Zakończ dzień</button><button class="d-main ghost" data-endday-skip="${esc(active.id + ':' + m.since)}">Jeszcze nie</button></div>`;
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-endday-skip]'); if (!b) return; e.preventDefault();
+  try { localStorage.setItem('ef-endday-skip', b.dataset.enddaySkip); } catch(err){} render(); });
+setInterval(() => { if (endDayMemo.bid && !document.hidden) schedule(); }, 180000);

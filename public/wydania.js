@@ -177,7 +177,7 @@ async function saveHandover({id, kind, vehicleId, minKm, items}){
     const issues = [];
     if (kind==='pickup') checklist.filter(x => !x.ok).forEach(x => issues.push({title: `${x.item}: ${x.note}`.slice(0, 120), description: 'Zgłoszone z checklisty przy przejęciu auta.', severity: 'istotna', photos}));
     if (kind==='return' && $('#ho-issue')?.checked) issues.push({title: note.slice(0, 120), description: note, severity: $('#ho-sev').value, photos});
-    for (const i of issues) await db.collection('issues').doc().set({vehicleId, status:'nowe', date: today(), km: kmV, ...i});
+    if (issues.length) await dbInsertMany('issues', issues.map(i => ({vehicleId, status:'nowe', date: today(), km: kmV, ...i})));
     await refresh('vehicles');
     closeForm();
     const bk = byId('bookings', bid) || {};

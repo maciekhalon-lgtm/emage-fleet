@@ -291,8 +291,10 @@ async function woNoOrder(id){
   const skip = all ? [...woPicked].filter(k => k.startsWith('d:')).length : 0;
   if (!confirmTwice('noorder' + ids.join(','), `Kliknij jeszcze raz, żeby zamknąć ${ids.length} ${isPlural(ids.length, 'zgłoszenie', 'zgłoszenia', 'zgłoszeń')} bez zlecenia`)) return;
   try {
-    for (const i of ids){ const is = byId('issues', i), note = [is && is.repairNote, `Załatwione bez zlecenia (${fdate(today())})`].filter(Boolean).join(' · ');
-      await db.collection('issues').doc(i).update({status: 'naprawione', resolvedAt: today(), repairNote: note.slice(0, 500), updatedAt: new Date().toISOString(), ...(myId ? {updatedBy: myId} : {})}); woPicked.delete('i:' + i); }
+    const at = new Date().toISOString();
+    await dbUpdateMany('issues', ids.map(i => { const is = byId('issues', i), note = [is && is.repairNote, `Załatwione bez zlecenia (${fdate(today())})`].filter(Boolean).join(' · ');
+      return [i, {status: 'naprawione', resolvedAt: today(), repairNote: note.slice(0, 500), updatedAt: at, ...(myId ? {updatedBy: myId} : {})}]; }));
+    ids.forEach(i => woPicked.delete('i:' + i));
     toast(`Zamknięto ${ids.length} ${isPlural(ids.length, 'zgłoszenie', 'zgłoszenia', 'zgłoszeń')} bez zlecenia${skip ? ` · ${skip} ${isPlural(skip, 'termin został', 'terminy zostały', 'terminów zostało')} zaznaczone` : ''}`); render();
   } catch(err){ handleWriteErr(err); }
 }

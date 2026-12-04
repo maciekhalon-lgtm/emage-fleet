@@ -101,8 +101,7 @@ function prevFleetHint(m){
 async function fleetCopyPrev(pm){
   const [f, t] = setlRange(pm), prev = (S.fleetCosts || []).filter(c => c.date >= f && c.date <= t);
   try {
-    for (const c of prev) await db.collection('fleetCosts').doc().set({date: setlMonth + c.date.slice(7), category: c.category, amount: Number(c.amount), note: c.note || null});
-    await refresh('fleetCosts'); toast(`Skopiowano ${prev.length} poz.`);
+    await dbInsertMany('fleetCosts', prev.map(c => ({date: setlMonth + c.date.slice(7), category: c.category, amount: Number(c.amount), note: c.note || null}))); toast(`Skopiowano ${prev.length} poz.`);
   } catch(err){ handleWriteErr(err); }
 }
 

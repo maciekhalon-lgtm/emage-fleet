@@ -438,7 +438,7 @@ export type WorkEv = {kind: 'jazda' | 'praca' | 'postoj' | 'gotowosc'; start: nu
 /* Oś dnia od przejęcia (P) do zdania (R, a bez zdania – teraz): przejazdy = jazda; przerwy < 15 min wliczone w jazdę;
    zatrzymanie ≥ 2 min u klienta / na bazie (≤ 400 m od punktu z Planera) = praca inna, gdzie indziej ≥ 15 min = postój;
    przed pierwszym wyjazdem i po ostatnim przejeździe do zdania = praca inna. */
-export function buildWork(P: number, R: number, returned: boolean, trips0: WorkTrip[], places: {lat: number; lng: number}[], cross: {startCountry: string | null; crossings: {t: number; to: string}[]}, near: (a: {lat: number; lng: number}, b: {lat: number; lng: number}) => number){
+export function buildWork(P: number, R: number, returned: boolean, trips0: WorkTrip[], places: {lat: number; lng: number}[], cross: {startCountry: string | null; crossings: {t: number; to: string}[]}, near: (a: {lat: number; lng: number}, b: {lat: number; lng: number}) => number, liveMoving = false){
   const MIN = 60000, GAP = 15 * MIN;
   const trips = trips0.filter(t => t.stop > P && t.start < R).sort((a, b) => a.start - b.start)
     .map(t => ({...t, start: Math.max(t.start, P), stop: Math.min(t.stop, R)})).filter(t => t.stop > t.start);
@@ -462,6 +462,7 @@ export function buildWork(P: number, R: number, returned: boolean, trips0: WorkT
         else push('postoj', t.stop, nx.start);
       } else if (R - t.stop >= MIN){
         if (returned) push('praca', t.stop, R);
+        else if (liveMoving) push('jazda', t.stop, R);   // auto właśnie jedzie (przejazd jeszcze się nie zamknął w GPS) – to nie postój
         else push(t.lat != null && t.lng != null && places.some(p => near({lat: t.lat as number, lng: t.lng as number}, p) <= 0.4) ? 'praca' : 'postoj', t.stop, R);
       }
     });
@@ -654,9 +655,10 @@ async function workSync(sb: any, key: (k: string) => string, opt: {dry?: boolean
     // przejazd zaczęty przed wpisaniem przejęcia (kierowca wyjechał, potem wpisał) – dzień zaczyna się od startu tego przejazdu
     const first = tr.filter(t => t.stop > P && t.start < P).sort((a, c) => a.start - c.start)[0];
     const P2 = first && P - first.start <= 3 * 3600000 ? first.start : P;
-    const pts = (logs || []).filter((l: Row) => l.latitude && l.longitude && l.dateTime).map((l: Row) => ({t: Date.parse(l.dateTime), lat: Number(l.latitude), lng: Number(l.longitude)})).sort((a, c) => a.t - c.t);
+    const pts = (logs || []).filter((l: Row) => l.latitude && l.longitude && l.dateTime).map((l: Row) => ({t: Date.parse(l.dateTime), lat: Number(l.latitude), lng: Number(l.longitude), v: Number(l.speed) || 0})).sort((a, c) => a.t - c.t);
     const cross = borderCrossings(pts, bordersCache);
-    const ev = buildWork(P2, R, returned, tr, places, cross, haversineKm);
+    const lp = pts[pts.length - 1], liveMoving = !returned && !!lp && R - lp.t <= 10 * 60000 && pts.slice(-3).some(p => p.v > 5);
+    const ev = buildWork(P2, R, returned, tr, places, cross, haversineKm, liveMoving);
     const rows = ev.map(e => ({booking_id: b.id, driver_id: b.driver_id, vehicle_id: b.vehicle_id, kind: e.kind, start_ts: new Date(e.start).toISOString(), end_ts: new Date(e.end).toISOString(),
       country: e.country, cross_country: e.cross_country, cross_ts: e.cross_ts ? new Date(e.cross_ts).toISOString() : null, km: Math.round(e.km * 10) / 10, source: 'gps'}));
     if (opt.dry){ out.push({booking: b.id, plate: (map.get(dev) || {}).plate, trips: tr.length, points: pts.length, startCountry: cross.startCountry, crossings: cross.crossings.length, rows}); continue; }

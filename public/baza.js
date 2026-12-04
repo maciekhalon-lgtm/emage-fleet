@@ -197,6 +197,29 @@ async function dbBulkUpdate(col, ids, data){
   await refresh(col);
   return n;
 }
+/* różne zmiany dla wielu wpisów: [[id, dane], …] – zapisy równolegle po 8, jedno odświeżenie na końcu → liczba zmienionych */
+async function dbUpdateMany(col, pairs){
+  const table = TABLES[col], key = col==='settings' ? 'key' : 'id';
+  let n = 0, err = null;
+  for (let i = 0; i < pairs.length; i += 8){
+    const res = await Promise.all(pairs.slice(i, i + 8).map(([id, data]) => { const row = toDb(col, data); delete row.id; delete row.key; return sb.from(table).update(row, {count: 'exact'}).eq(key, id); }));
+    res.forEach(r => { if (r.error) err = err || r.error; else n += r.count || 0; });
+    if (err) break;
+  }
+  await refresh(col);
+  if (err) throw dbErr(err);
+  return n;
+}
+/* wiele nowych wpisów jednym zapytaniem (po 200), jedno odświeżenie → liczba dodanych */
+async function dbInsertMany(col, list){
+  const table = TABLES[col];
+  for (let i = 0; i < list.length; i += 200){
+    const {error} = await sb.from(table).insert(list.slice(i, i + 200).map(d => toDb(col, {...d, id: d.id || newId()})));
+    if (error){ await refresh(col); throw dbErr(error); }
+  }
+  if (list.length) await refresh(col);
+  return list.length;
+}
 
 /* ---------- wczytywanie i odświeżanie ---------- */
 let pending = false;

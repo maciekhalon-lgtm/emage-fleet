@@ -119,15 +119,17 @@ async function saveQuickEdit(){
   const ids = Object.keys(ch); if (!ids.length && !dl.length){ closeForm(); toast('Nic się nie zmieniło'); return; }
   const btn = $('#dlg-save'); btn.disabled = true; let n = 0, nd = 0;
   try {
-    for (const vid of ids){ await db.collection('vehicles').doc(vid).update(ch[vid]); n++; }
+    if (ids.length) n = await dbUpdateMany('vehicles', ids.map(vid => [vid, ch[vid]]));
+    const dUp = [], dNew = [];
     for (const d of dl){
       const ex = qeDl(d.vid, d.type), iv = DL_INTERVALS[d.type] || [null, null];
       const kmOnly = isKmDl(d.type);
-      if (ex){ const up = {}; if (d.date) up.date = d.date; if (d.kmDue!=null) up.kmDue = d.kmDue; if (kmOnly && d.kmDue!=null){ up.date = null; up.intervalMonths = null; } await db.collection('deadlines').doc(ex.id).update(up); }
-      else await db.collection('deadlines').doc().set({vehicleId: d.vid, type: d.type, date: kmOnly ? null : d.date || addMonths(today(), iv[0] || 12), kmDue: d.kmDue ?? null,
+      if (ex){ const up = {}; if (d.date) up.date = d.date; if (d.kmDue!=null) up.kmDue = d.kmDue; if (kmOnly && d.kmDue!=null){ up.date = null; up.intervalMonths = null; } dUp.push([ex.id, up]); }
+      else dNew.push({vehicleId: d.vid, type: d.type, date: kmOnly ? null : d.date || addMonths(today(), iv[0] || 12), kmDue: d.kmDue ?? null,
         intervalMonths: iv[0], intervalKm: iv[1], remindKm: d.type==='Przegląd gwarancyjny' ? 5000 : null, note: null});
-      nd++;
     }
+    if (dUp.length) nd += await dbUpdateMany('deadlines', dUp);
+    if (dNew.length) nd += await dbInsertMany('deadlines', dNew);
     if (typeof suspMemo!=='undefined') suspMemo = {k: '', v: []};
     closeForm(); toast(`Zapisano: ${[n ? `${n} ${isPlural(n,'auto','auta','aut')}` : '', nd ? `${nd} ${isPlural(nd,'termin','terminy','terminów')}` : ''].filter(Boolean).join(', ')}`); }
   catch(err){ handleWriteErr(err); if (n || nd) toast(`Część zapisana (${n + nd}) – reszta nie przeszła`); }

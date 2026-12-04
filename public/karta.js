@@ -69,7 +69,7 @@ function viewWorkCard(own){
     : `<tr><td colspan="7" class="muted">Brak wpisów w tym miesiącu. Karta uzupełnia się sama z GPS od przejęcia do zdania auta w aplikacji (co ok. 15 min).</td></tr>`;
   const sum = lines.length ? `<div class="wc-sum">
       <div><span class="label">Jazda</span><b>${wcDur(sm.s.jazda)}</b></div><div><span class="label">Praca inna</span><b>${wcDur(sm.s.praca)}</b></div>
-      <div><span class="label">Gotowość</span><b>${wcDur(sm.s.gotowosc)}</b></div><div><span class="label">Postój</span><b>${wcDur(sm.s.postoj)}</b></div>
+      <div><span class="label">Gotowość</span><b>${wcDur(sm.s.gotowosc)}</b></div><div><span class="label">Postój (przerwy ≥ 15 min)</span><b>${wcDur(sm.s.postoj)}</b></div>
       <div><span class="label">Czas pracy (jazda + praca + gotowość)</span><b>${wcDur(sm.work)}</b></div><div><span class="label">Dni z wpisami</span><b>${sm.days}</b></div>
       <div><span class="label">W krajach</span><b>${Object.entries(sm.ctry).sort((a, b) => b[1] - a[1]).map(([c, m]) => `${esc(c)} ${wcDur(m)}`).join(' · ') || '—'}</b></div></div>` : '';
   const restore = !own && rows.some(r => r.source==='manual') ? `<p class="muted small">Dni poprawione ręcznie nie są już nadpisywane z GPS. <button type="button" class="link" data-wc-restore>Przywróć dane z GPS dla tego miesiąca</button></p>` : '';

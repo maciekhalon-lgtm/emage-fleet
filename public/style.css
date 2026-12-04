@@ -2318,3 +2318,5 @@ body:has(#env-bar) .dm-tools{top:calc(86px + var(--sat))}
 .wb-print .wb-t{margin-bottom:4mm}
 .wb-print .wb-t th,.wb-print .wb-t td{padding-top:1.6mm;padding-bottom:1.6mm}
 .wb-print .wb-sign{margin-top:10mm}
+.d-endday-btns{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:8px}
+.d-endday-btns .d-main{margin-top:0}

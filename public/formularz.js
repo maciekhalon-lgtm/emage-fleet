@@ -478,7 +478,7 @@ $('#dialog').addEventListener('submit', async e => {
     if (col==='tires'){
       if (data.location==='na_aucie' && !data.vehicleId){ const w = $('#dlg-warn'); if (w){ w.textContent = 'Komplet „na aucie” musi mieć wybrane auto.'; w.hidden = false; } return; }
       // na auto zakładamy nowy komplet → poprzedni z tego auta schodzi do magazynu
-      if (data.location==='na_aucie') for (const o of S.tires.filter(x => x.vehicleId===data.vehicleId && x.location==='na_aucie' && x.id!==id)) await db.collection('tires').doc(o.id).update({location:'magazyn'});
+      if (data.location==='na_aucie') { const old = S.tires.filter(x => x.vehicleId===data.vehicleId && x.location==='na_aucie' && x.id!==id).map(o => o.id); if (old.length) await dbBulkUpdate('tires', old, {location:'magazyn'}); }
       if (data.size) data.size = normTireSize(data.size);
       // auto bez wpisanego rozmiaru dostaje rozmiar z kompletu
       const tv = data.vehicleId && byId('vehicles', data.vehicleId);
@@ -504,18 +504,19 @@ $('#dialog').addEventListener('submit', async e => {
     await ref.set(data);
     let okMsg = '';
     if (col==='bookings' && !id && repeatUntil && repeatUntil > data.from){   // ten sam przydział w kolejne dni robocze (bez sobót, niedziel i zajętych dni)
-      let made = 0, skip = 0;
+      let made = 0, skip = 0; const rep = [];
       for (let d = addDays(data.from, 1); d <= repeatUntil && made < 60; d = addDays(d, 1)){
         const wd = parse(d).getDay(); if (wd===0 || wd===6) continue;
         const crew = [data.driverId, data.coDriverId].filter(Boolean);
         if (S.bookings.some(b => b.from<=d && b.to>=d && !b.returned && (b.vehicleId===data.vehicleId || crewOf(b).some(x => crew.includes(x))))){ skip++; continue; }
-        await db.collection('bookings').doc().set({...data, from: d, to: d}); made++;
+        rep.push({...data, from: d, to: d}); made++;
       }
+      if (rep.length) await dbInsertMany('bookings', rep);
       okMsg = `Zapisano przydział i ${made} ${isPlural(made,'kolejny dzień','kolejne dni','kolejnych dni')}${skip ? ` (pominięto ${skip} – zajęte)` : ''}`;
     }
     if (col==='vehicles' && data.applyModel && data.consGood && data.consOk){
       const same = S.vehicles.filter(v => v.id!==ref.id && String(v.make).trim().toUpperCase()===String(data.make).trim().toUpperCase() && String(v.model).trim().toUpperCase()===String(data.model).trim().toUpperCase());
-      for (const v of same) await db.collection('vehicles').doc(v.id).update({consGood: data.consGood, consOk: data.consOk});
+      if (same.length) await dbBulkUpdate('vehicles', same.map(v => v.id), {consGood: data.consGood, consOk: data.consOk});
       if (same.length) okMsg = `Zapisano – poziomy spalania ustawione także dla ${same.length} ${isPlural(same.length,'auta','aut','aut')} ${data.make} ${data.model}`;
     }
     if (col==='serviceEntries'){ await Promise.all(['costs','issues','deadlines','vehicles'].map(refresh)); okMsg = 'Zapisano wpis serwisowy'; }
