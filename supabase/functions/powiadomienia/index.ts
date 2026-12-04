@@ -645,7 +645,9 @@ async function workSync(sb: any, key: (k: string) => string, opt: {dry?: boolean
   for (const b of bks){
     if (manual.has(b.id) && !opt.dry) continue;
     const dev = devOf.get(b.vehicle_id); if (!dev) continue;
-    const P = Date.parse(b.pickup_ts), returned = !!b.return_ts, R = returned ? Date.parse(b.return_ts) : Date.now();
+    const returned = !!b.return_ts, R = returned ? Date.parse(b.return_ts) : Date.now();
+    // przejęcie wpisane dopiero po zdaniu (godzina przejęcia ≥ godziny zdania): początek zmiany bierzemy z GPS (niżej)
+    const healed = returned && !(R > Date.parse(b.pickup_ts)), P = healed ? R - 24 * 3600000 : Date.parse(b.pickup_ts);
     if (!(R > P)) continue;
     const [trips, logs]: Row[][] = await rpc(host, 'ExecuteMultiCall', {credentials: cred, calls: [
       {method: 'Get', params: {typeName: 'Trip', resultsLimit: 1000, search: {deviceSearch: {id: dev}, fromDate: new Date(P - 6 * 3600000).toISOString(), toDate: new Date(R).toISOString()}}},
@@ -654,7 +656,14 @@ async function workSync(sb: any, key: (k: string) => string, opt: {dry?: boolean
       lat: t.stopPoint ? Number(t.stopPoint.y) : undefined, lng: t.stopPoint ? Number(t.stopPoint.x) : undefined}));
     // przejazd zaczęty przed wpisaniem przejęcia (kierowca wyjechał, potem wpisał) – dzień zaczyna się od startu tego przejazdu
     const first = tr.filter(t => t.stop > P && t.start < P).sort((a, c) => a.start - c.start)[0];
-    const P2 = first && P - first.start <= 3 * 3600000 ? first.start : P;
+    let P2 = first && P - first.start <= 3 * 3600000 ? first.start : P;
+    if (healed){   // ostatnia zmiana przed zdaniem: przejazdy z przerwami < 4 h
+      const bt = tr.filter(t => t.start < R && t.start >= P).sort((a, c) => a.start - c.start);
+      let s0: number | null = null;
+      for (let i = bt.length - 1; i >= 0; i--){ if (s0 === null || s0 - bt[i].stop < 4 * 3600000) s0 = bt[i].start; else break; }
+      if (s0 === null) continue;
+      P2 = s0;
+    }
     const pts = (logs || []).filter((l: Row) => l.latitude && l.longitude && l.dateTime).map((l: Row) => ({t: Date.parse(l.dateTime), lat: Number(l.latitude), lng: Number(l.longitude), v: Number(l.speed) || 0})).sort((a, c) => a.t - c.t);
     const cross = borderCrossings(pts, bordersCache);
     const lp = pts[pts.length - 1], liveMoving = !returned && !!lp && R - lp.t <= 10 * 60000 && pts.slice(-3).some(p => p.v > 5);
@@ -665,7 +674,7 @@ async function workSync(sb: any, key: (k: string) => string, opt: {dry?: boolean
     const del = await sb.from('work_events').delete().eq('booking_id', b.id).eq('source', 'gps');
     if (del.error) return {work: 'błąd zapisu: ' + del.error.message};
     if (rows.length){ const ins = await sb.from('work_events').insert(rows); if (ins.error) return {work: 'błąd zapisu: ' + ins.error.message}; }
-    saved += rows.length; out.push({booking: b.id, rows: rows.length, crossings: cross.crossings.length});
+    saved += rows.length; out.push({booking: b.id, rows: rows.length, crossings: cross.crossings.length, ...(healed ? {pickupFromGps: new Date(P2).toISOString()} : {})});
   }
   return {work: true, bookings: bks.length, saved, report: out};
 }
@@ -688,6 +697,12 @@ async function workHistory(sb: any, key: (k: string) => string, opt: {vehicle: s
   tr.forEach(t => { const cur = shifts[shifts.length - 1]; if (cur && t.start - cur[cur.length - 1].stop < 4 * 3600000) cur.push(t); else shifts.push([t]); });
   const {data: bks} = await sb.from('bookings').select('id, driver_id, date_from, date_to, pickup_ts, return_ts').eq('vehicle_id', opt.vehicle).lte('date_from', addDays(opt.to, 1)).gte('date_to', addDays(opt.from, -1));
   const picked = (bks || []).filter((b: Row) => b.pickup_ts).map((b: Row) => [Date.parse(b.pickup_ts), b.return_ts ? Date.parse(b.return_ts) : Date.now()]);
+  // kierowca z grafiku mógł w tym czasie jeździć innym autem (przejętym w aplikacji) – wtedy tej zmiany mu nie przypisujemy
+  const {data: oth} = await sb.from('bookings').select('driver_id, co_driver_id, pickup_ts, return_ts').neq('vehicle_id', opt.vehicle).not('pickup_ts', 'is', null)
+    .gte('pickup_ts', new Date(t0 - 3 * 86400000).toISOString()).lt('pickup_ts', new Date(t1).toISOString());
+  const busyElsewhere = (drv: string, s0: number, s1: number) => (oth || []).some((x: Row) => (x.driver_id === drv || x.co_driver_id === drv)
+    && Math.min(s1, x.return_ts ? Date.parse(x.return_ts) : Date.now()) - Math.max(s0, Date.parse(x.pickup_ts)) > 30 * 60000);
+  let elsewhere = 0;
   const {data: cl} = await sb.from('clients').select('lat, lng').not('lat', 'is', null);
   const places = (cl || []).filter((c: Row) => c.lat && c.lng).map((c: Row) => ({lat: Number(c.lat), lng: Number(c.lng)}));
   const wday = (ms: number) => new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Warsaw'}).format(new Date(ms));
@@ -705,6 +720,7 @@ async function workHistory(sb: any, key: (k: string) => string, opt: {vehicle: s
     let b: Row | undefined; for (const x of days){ b = (bks || []).find((k: Row) => !k.pickup_ts && k.date_from <= x && k.date_to >= x); if (b) break; }
     if (!b){ unmatched.push(d + ' ' + String(h).padStart(2, '0') + ':00'); continue; }
     if (manual.has(b.id)){ skipped++; continue; }   // kierownik poprawił ręcznie – nie nadpisujemy
+    if (b.driver_id && busyElsewhere(b.driver_id, s0, s1)){ elsewhere++; continue; }
     todo.push({sh, b});
   }
   for (let i = 0; i < todo.length; i += 8){
@@ -723,7 +739,7 @@ async function workHistory(sb: any, key: (k: string) => string, opt: {vehicle: s
   const del = await sb.from('work_events').delete().eq('vehicle_id', opt.vehicle).eq('note', 'gps-historia').eq('source', 'gps').gte('start_ts', new Date(t0 - 86400000).toISOString()).lt('start_ts', new Date(t1 + 86400000).toISOString());
   if (del.error) return {vehicle: opt.vehicle, work: 'błąd zapisu: ' + del.error.message};
   for (let i = 0; i < rows.length; i += 500){ const ins = await sb.from('work_events').insert(rows.slice(i, i + 500)); if (ins.error) return {vehicle: opt.vehicle, work: 'błąd zapisu: ' + ins.error.message}; }
-  return {history: true, vehicle: opt.vehicle, trips: tr.length, shifts: shifts.length, matched, skippedPickup: skipped, unmatched, rows: rows.length};
+  return {history: true, vehicle: opt.vehicle, trips: tr.length, shifts: shifts.length, matched, skippedPickup: skipped, driverOnOtherCar: elsewhere, unmatched, rows: rows.length};
 }
 
 /* ===== Poziom paliwa z Geotab – podgląd (tryb „fuelProbe”, nic nie zapisuje) =====

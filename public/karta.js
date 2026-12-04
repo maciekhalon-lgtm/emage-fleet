@@ -36,7 +36,13 @@ function wcLines(rows, month){
       day = addDays(day, 1); s = 0;
     }
   });
-  return out.sort((x, y) => x.day < y.day ? -1 : x.day > y.day ? 1 : x.from - y.from);
+  out.sort((x, y) => x.day < y.day ? -1 : x.day > y.day ? 1 : x.from - y.from);
+  // ten sam czas nie liczy się dwa razy (np. dwa przejęcia na styku zmian albo dwa auta w tym samym czasie) – zostaje wcześniejszy wpis
+  const res = []; let day = '', end = -1;
+  out.forEach(l => { if (l.day!==day){ day = l.day; end = -1; }
+    if (l.from < end){ if (l.to <= end) return; l = {...l, from: end}; }
+    res.push(l); end = Math.max(end, l.to); });
+  return res;
 }
 function wcSum(lines){
   const s = {jazda: 0, praca: 0, gotowosc: 0, postoj: 0}, days = new Set(), ctry = {};
