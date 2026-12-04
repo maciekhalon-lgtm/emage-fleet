@@ -186,6 +186,17 @@ function docRef(col, id){
   };
 }
 const dbApi = {collection: col => ({doc: id => docRef(col, id || newId())})};
+/* ta sama zmiana dla wielu wpisów naraz: jedno zapytanie na 200 wpisów i jedno odświeżenie listy (zamiast zapisu i odświeżenia za każdym razem) → liczba zmienionych */
+async function dbBulkUpdate(col, ids, data){
+  const table = TABLES[col], row = toDb(col, data); delete row.id; delete row.key;
+  let n = 0;
+  for (let i = 0; i < ids.length; i += 200){
+    const {error, count} = await sb.from(table).update(row, {count: 'exact'}).in('id', ids.slice(i, i + 200));
+    if (error) throw dbErr(error); n += count || 0;
+  }
+  await refresh(col);
+  return n;
+}
 
 /* ---------- wczytywanie i odświeżanie ---------- */
 let pending = false;

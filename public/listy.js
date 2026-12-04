@@ -87,12 +87,24 @@ function wbDocHtml(w, printedBy){
     <div class="wb-sign"><div><span>.................................</span>Podpis magazyniera wydającego towar</div><div><span>...................................</span>Podpis odbierającego towar</div></div>
   </div>`;
 }
+/* list zawsze na jednej kartce A4: mierzymy wysokość przy szerokości strony (A4 minus marginesy 12 mm) i w razie potrzeby lekko pomniejszamy */
+const WB_A4 = {w: 186, h: 271};   // mm – pole zadruku przy marginesach 12 mm (z zapasem 2 mm)
+function wbFitA4(target, html){
+  if (!target) return;
+  const m = document.createElement('div');
+  m.className = 'pa wb-print'; m.style.cssText = `position:absolute;left:-10000px;top:0;width:${WB_A4.w}mm;visibility:hidden`;
+  m.innerHTML = html; document.body.appendChild(m);
+  const d = m.querySelector('.wb-doc'); if (d) d.style.minWidth = '0';
+  const mm = (d || m).getBoundingClientRect().height * 25.4 / 96; m.remove();
+  target.style.zoom = mm > WB_A4.h ? String(Math.max(0.7, Math.floor(WB_A4.h / mm * 100) / 100)) : '';
+}
 async function wbPrint(id){
   const w = byId('waybills', id); if (!w) return;
   const who = me && (me.full_name || me.email) || '';
   let el = $('#print-area'); if (!el){ el = document.createElement('div'); el.id = 'print-area'; document.body.appendChild(el); }
   const spec = typeof zwSpecHtml==='function' ? zwSpecHtml(w) : '';   // specyfikacja zwrotów – druga strona
   el.innerHTML = `<div class="pa wb-print">${wbDocHtml(w, who)}</div>${spec ? `<div class="pa wb-print pa-page">${spec}</div>` : ''}`;
+  wbFitA4(el.querySelector('.wb-print .wb-doc'), wbDocHtml(w, who));
   document.documentElement.classList.add('print-doc');
   setTimeout(() => { window.print(); document.documentElement.classList.remove('print-doc'); }, 60);
   try { await db.collection('waybills').doc(id).update({printedAt: new Date().toISOString(), printedBy: who}); } catch(_){}   // kto i kiedy drukował – tylko informacja

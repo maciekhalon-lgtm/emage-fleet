@@ -2310,3 +2310,11 @@ body:has(#env-bar) .dm-tools{top:calc(86px + var(--sat))}
   .zw-sum{grid-template-columns:repeat(3,1fr);gap:6px}.zw-sum>div{padding:8px 10px}.zw-sum b{font-size:20px}.zw-sum span{font-size:11.5px;line-height:1.25}
 }
 .zw-cam.miss .zw-aim{border-color:#e74c3c}
+/* wydruk listu: trochę ciaśniej w pionie, żeby zmieścić się na jednej kartce A4 */
+.wb-print .wb-title{margin-bottom:4mm}
+.wb-print .wb-from{margin-bottom:5mm}
+.wb-print .wb-kv{margin-bottom:3.5mm}
+.wb-print .wb-printed{margin-bottom:4mm}
+.wb-print .wb-t{margin-bottom:4mm}
+.wb-print .wb-t th,.wb-print .wb-t td{padding-top:1.6mm;padding-bottom:1.6mm}
+.wb-print .wb-sign{margin-top:10mm}

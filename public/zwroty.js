@@ -233,7 +233,7 @@ function zwExcel(rows, name){
 async function zwAttachIds(ids, wid){
   const ok = ids.filter(id => { const r = byId('returns', id); return r && r.status==='zdany' && !r.waybillId; });
   if (ok.length < ids.length) toast(`${ids.length - ok.length} pominięto – niezdane na magazyn albo już na liście`);
-  try { for (const id of ok) await db.collection('returns').doc(id).update({waybillId: wid}); return ok.length; } catch(e){ handleWriteErr(e); return 0; }
+  try { return ok.length ? await dbBulkUpdate('returns', ok, {waybillId: wid}) : 0; } catch(e){ handleWriteErr(e); return 0; }
 }
 async function zwAfterWbSave(wid){   // nowy list wystawiony z „Nowy list z tymi zwrotami”
   if (!zwPending || !zwPending.length) return; const ids = zwPending; zwPending = null;
@@ -314,7 +314,7 @@ document.addEventListener('click', async e => {
   if (d.zwHand!=null){
     if (Date.now() - zwHandArm > 5000){ zwHandArm = Date.now(); render(); setTimeout(() => { if (Date.now() - zwHandArm >= 5000) render(); }, 5100); return; }
     zwHandArm = 0; const open = (S.returns || []).filter(r => r.driverId===myDriverId() && r.status==='u_kierowcy'), at = new Date().toISOString();
-    try { for (const r of open) await db.collection('returns').doc(r.id).update({status: 'zdany', handedAt: at}); toast(`Zdano ${open.length} ${isPlural(open.length, 'zwrot', 'zwroty', 'zwrotów')} na magazyn główny`); zwLast = null; render(); } catch(err){ handleWriteErr(err); render(); }
+    try { await dbBulkUpdate('returns', open.map(r => r.id), {status: 'zdany', handedAt: at}); toast(`Zdano ${open.length} ${isPlural(open.length, 'zwrot', 'zwroty', 'zwrotów')} na magazyn główny`); zwLast = null; render(); } catch(err){ handleWriteErr(err); render(); }
     return; }
   if (!P().manage) return;
   if (d.zwXlsx!=null) return zwExcel(zwFiltered(), `Zwroty_${zwF.from || 'od'}_${zwF.to || 'do'}.xlsx`);
@@ -328,7 +328,7 @@ document.addEventListener('click', async e => {
   if (d.zwPickopen!=null){ zwPickOpen = true; zwPick = new Set(); return render(); }
   if (d.zwPickclose!=null){ zwPickOpen = false; zwPick = new Set(); return render(); }
   if (d.zwAttach){ const ids = [...zwPick].filter(id => { const r = byId('returns', id); return r && r.status==='zdany'; });
-    try { for (const id of ids) await db.collection('returns').doc(id).update({waybillId: d.zwAttach}); toast(`Dołączono ${ids.length} ${isPlural(ids.length, 'zwrot', 'zwroty', 'zwrotów')} do listu`); zwPickOpen = false; zwPick = new Set(); render(); } catch(err){ handleWriteErr(err); } return; }
+    try { await dbBulkUpdate('returns', ids, {waybillId: d.zwAttach}); toast(`Dołączono ${ids.length} ${isPlural(ids.length, 'zwrot', 'zwroty', 'zwrotów')} do listu`); zwPickOpen = false; zwPick = new Set(); render(); } catch(err){ handleWriteErr(err); } return; }
   if (d.zwDetach){ try { await db.collection('returns').doc(d.zwDetach).update({waybillId: null}); toast('Zwrot odłączony – wraca do „na magazynie”'); render(); } catch(err){ handleWriteErr(err); } return; }
   if (d.zwSpecprint) return zwSpecPrint(d.zwSpecprint);
 });
