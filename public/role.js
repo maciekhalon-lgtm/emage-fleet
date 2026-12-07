@@ -3,6 +3,7 @@
 const ROLES = {
   floty:    {name:'Kierownik floty',   desc:'Pełne uprawnienia, zatwierdza konta i nadaje role', perm:{vehicles:'rw',deadlines:'rw',bookings:'rw',drivers:'rw',costs:'rw',issues:'rw',docs:'rw',routes:'rw',serviceEntries:'rw',blockOverrides:'rw',tires:'rw',contracts:'rw',equipment:'rw',workshops:'rw',visits:'rw',workOrders:'rw',woItems:'rw',service:true,reports:'rw',history:'r',manage:true}},
   serwisu:  {name:'Kierownik serwisu', desc:'Pojazdy, terminy, zgłoszenia usterek (także własne), zlecenia dla warsztatu, książka serwisowa, dokumenty i koszty', perm:{vehicles:'rw',deadlines:'rw',drivers:'r',costs:'rw',issues:'rw',docs:'rw',serviceEntries:'rw',tires:'rw',contracts:'r',equipment:'rw',workshops:'rw',visits:'rw',workOrders:'rw',woItems:'rw',service:true,reports:'r'}},
+  mechanik: {name:'Mechanik',          desc:'Terminy serwisowe (olej, rozrząd) i usterki – zgłasza wykonanie, kierownik floty potwierdza', perm:{vehicles:'r',deadlines:'r',issues:'r',mechanic:true}},
   kierowca: {name:'Kierowca',          desc:'Moje auto, grafik, załadunek, tankowania i zgłoszenia usterek', perm:{vehicles:'r',deadlines:'r',bookings:'own',drivers:'r',costs:'own',issues:'own',docs:'r',mycar:true}},
 };
 const DRIVER_CATS = ['Paliwo','Ładowanie','Myjnia','Opłaty i parkingi'];

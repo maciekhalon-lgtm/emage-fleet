@@ -32,7 +32,7 @@ function issueRow(i, showVeh = true){
       ${P().mycar && me && i.createdBy===me.id ? (i.km ? `<span class="sub">przy ${km(i.km)}</span>` : '') : `<span class="sub">Zgłosił(a): ${esc(i.createdBy?pName(i.createdBy):'—')}${i.km?' · przy '+km(i.km):''}</span>`}${photoStrip(i.photos)}</div>
     ${showVeh?`<div class="is-veh" style="min-width:0">${vPlate(i.vehicleId)}<span class="sub">${esc(vName(i.vehicleId))}</span></div>`:''}
     <div class="is-pills"><span class="pill ${sev.cls}">${sev.l}</span><span class="pill ${st.cls}">${st.l}</span></div>
-    <div class="is-act">${quick}</div>
+    <div class="is-act">${quick}${i.status!=='naprawione' && typeof mechBtn==='function' ? mechBtn('usterka', i.id) : ''}</div>
   </div>`;
 }
 
@@ -56,7 +56,7 @@ function viewIssues(){
   const stats = `<div class="is-stats"><div><span class="label">Otwarte</span><b class="num">${open.length}</b></div><div><span class="label">Auta niesprawne</span><b class="num ${stopCars ? 'neg' : ''}">${stopCars}</b></div>
     <div><span class="label">Najstarsza otwarta</span><b class="num">${oldest ? diffDays(oldest, today()) + ' ' + isPlural(diffDays(oldest, today()),'dzień','dni','dni') : '—'}</b></div>
     <div><span class="label">Śr. czas naprawy (90 dni)</span><b class="num">${avgFix!=null ? avgFix.toFixed(1).replace('.', ',') + ' dni' : '—'}</b></div></div>`;
-  return head + stats + `<div class="panel dl">${list.map(i => issueRow(i)).join('') || '<div class="empty"><p>Brak usterek w tym filtrze.</p></div>'}</div>`;
+  return head + (typeof mechPanel==='function' ? mechPanel('usterka') : '') + stats + (typeof mechMine==='function' ? mechMine() : '') + `<div class="panel dl">${list.map(i => issueRow(i)).join('') || '<div class="empty"><p>Brak usterek w tym filtrze.</p></div>'}</div>`;
 }
 
 /* kierowca: tylko jego zgłoszenia */

@@ -14,7 +14,7 @@ const VIEWAS_MSG = 'Podgląd jako kierowca – tylko do oglądania, zmiany są z
 })();
 
 /* nazwa w aplikacji → tabela w bazie */
-const TABLES = {returns:'return_scans', workEvents:'work_events', kmAssign:'km_assignments', waybills:'waybills', wbRecipients:'waybill_recipients', gpsOdometer:'gps_odometer', odoGps:'odo_gps', events:'events', workOrders:'work_orders', woItems:'work_order_items', vehicles:'vehicles', drivers:'drivers', deadlines:'deadlines', bookings:'bookings', costs:'costs', issues:'issues', docs:'documents', settings:'settings', routeStops:'route_stops', fleetCosts:'fleet_costs', tires:'tires', contracts:'vehicle_contracts', equipment:'equipment', workshops:'workshops', visits:'service_visits', requests:'data_change_requests', crewChanges:'crew_changes', routes:'routes', serviceEntries:'service_entries', blockOverrides:'block_overrides', loadings:'loadings', loadingReports:'loading_reports', fuelCardImports:'fuel_card_imports', fuelCardRows:'fuel_card_rows', clients:'clients', routePlans:'route_plans', planCalc:'route_plan_calc', members:'profiles'};
+const TABLES = {mechReports:'mech_reports', trackLinks:'track_links', returns:'return_scans', workEvents:'work_events', kmAssign:'km_assignments', waybills:'waybills', wbRecipients:'waybill_recipients', gpsOdometer:'gps_odometer', odoGps:'odo_gps', events:'events', workOrders:'work_orders', woItems:'work_order_items', vehicles:'vehicles', drivers:'drivers', deadlines:'deadlines', bookings:'bookings', costs:'costs', issues:'issues', docs:'documents', settings:'settings', routeStops:'route_stops', fleetCosts:'fleet_costs', tires:'tires', contracts:'vehicle_contracts', equipment:'equipment', workshops:'workshops', visits:'service_visits', requests:'data_change_requests', crewChanges:'crew_changes', routes:'routes', serviceEntries:'service_entries', blockOverrides:'block_overrides', loadings:'loadings', loadingReports:'loading_reports', fuelCardImports:'fuel_card_imports', fuelCardRows:'fuel_card_rows', clients:'clients', routePlans:'route_plans', planCalc:'route_plan_calc', members:'profiles'};
 const COL_OF = Object.fromEntries(Object.entries(TABLES).map(([a, b]) => [b, a]));
 
 /* pole w aplikacji → kolumna w bazie */
@@ -38,6 +38,8 @@ const FIELDS = {
   waybills: {senderWh:'sender_wh', recipientId:'recipient_id', rName:'r_name', rAddress:'r_address', rRegon:'r_regon', rNip:'r_nip', whName:'wh_name', whAddress:'wh_address', weightKg:'weight_kg', vehicleId:'vehicle_id', departDate:'depart_date', printedAt:'printed_at', printedBy:'printed_by'},
   wbRecipients: {whName:'wh_name', whAddress:'wh_address'},
   kmAssign: {vehicleId:'vehicle_id', driverId:'driver_id', whoName:'who_name'},
+  mechReports: {refId:'ref_id', vehicleId:'vehicle_id', doneDate:'done_date', decisionNote:'decision_note', decidedBy:'decided_by', decidedAt:'decided_at'},
+  trackLinks: {waybillId:'waybill_id', vehicleId:'vehicle_id', destName:'dest_name', destAddress:'dest_address', destLat:'dest_lat', destLng:'dest_lng', validFrom:'valid_from', validTo:'valid_to', lastLat:'last_lat', lastLng:'last_lng', lastAt:'last_at', lastDriving:'last_driving', etaMin:'eta_min', distKm:'dist_km', arrivedAt:'arrived_at'},
   returns: {scannedAt:'scanned_at', driverId:'driver_id', vehicleId:'vehicle_id', bookingId:'booking_id', handedAt:'handed_at', waybillId:'waybill_id', clientId:'client_id', clientName:'client_name'},
   events: {vehicleId:'vehicle_id', driverId:'driver_id', refId:'ref_id'},
   woItems: {orderId:'order_id', vehicleId:'vehicle_id', issueId:'issue_id', deadlineId:'deadline_id', serviceEntryId:'service_entry_id'},
@@ -83,6 +85,8 @@ const WRITABLE = {
   waybills: ['id','date','sender','sender_wh','recipient_id','r_name','r_address','r_regon','r_nip','wh_name','wh_address','items','pallets','weight_kg','vehicle_id','plate','depart_date','status','note','printed_at','printed_by'],
   wbRecipients: ['id','name','address','regon','nip','wh_name','wh_address'],
   kmAssign: ['id','vehicle_id','day','km','driver_id','who_name','purpose','note'],
+  mechReports: ['id','kind','ref_id','vehicle_id','title','done_date','km','note','status','decision_note','decided_by','decided_at'],
+  trackLinks: ['id','waybill_id','vehicle_id','dest_name','dest_address','dest_lat','dest_lng','valid_from','valid_to','revoked'],
   returns: ['id','code','scanned_at','driver_id','vehicle_id','booking_id','src','note','status','handed_at','waybill_id','client_id','client_name'],
   woItems:   ['id','order_id','vehicle_id','issue_id','deadline_id','kind','title','status','service_entry_id'],
   docs:      ['id','vehicle_id','kind','name','valid_until','storage_path','file_name','content_type','size_bytes'],
@@ -238,8 +242,10 @@ S.fuelAll = [];
 async function refresh(col){
   const table = TABLES[col]; if (!table) return;
   if ((col==='members' || col==='crewChanges' || col==='fuelCardImports' || col==='fuelCardRows' || col==='fleetCosts') && !P().manage) return;
-  if ((col==='tires' || col==='contracts' || col==='equipment' || col==='workshops' || col==='visits' || col==='gpsOdometer' || col==='odoGps' || col==='workOrders' || col==='woItems' || col==='events') && !P().manage && !P().service){ got[col] = true; return; }
-  if (col==='serviceEntries' && !P().service) return;
+  if ((col==='tires' || col==='contracts' || col==='equipment' || col==='workshops' || col==='visits' || col==='gpsOdometer' || col==='odoGps' || col==='workOrders' || col==='woItems' || col==='events') && !P().manage && !P().service && !(P().mechanic && (col==='gpsOdometer' || col==='odoGps'))){ got[col] = true; return; }
+  if (col==='serviceEntries' && !P().service && !P().mechanic) return;
+  if (col==='trackLinks' && !P().manage){ got[col] = true; return; }
+  if (col==='mechReports' && !P().manage && !P().service && !P().mechanic){ got[col] = true; return; }
   if (col==='planCalc' && !P().manage){ got[col] = true; return; }
   if (col==='workEvents'){   // karta pracy: wpisy wczytuje widok (kierowca + miesiąc); tu tylko sprawdzamy, czy tabela jest
     const {error} = await sb.from(table).select('id').limit(1); got[col] = true; OPT[col] = !error; S[col] = []; if (typeof wcCache!=='undefined') wcCache.clear(); return; }
@@ -301,7 +307,7 @@ function queueRefresh(col){
 let channel = null, stopsChannel = null, stopsReady = false, fcChannel = null, fleetCostsReady = false;
 /* Tabele z nowszych migracji (027 opony, 028 wyposażenie, 029 umowy, 030 warsztaty): dopóki SQL nie jest uruchomiony, moduł jest ukryty,
    a reszta aplikacji działa normalnie. OPT[col] = true, gdy tabela istnieje i dane się wczytały. */
-const OPT = {returns: false, workEvents: false, kmAssign: false, waybills: false, wbRecipients: false, clients: false, routePlans: false, planCalc: false, tires: false, contracts: false, equipment: false, workshops: false, visits: false, gpsOdometer: false, odoGps: false, workOrders: false, woItems: false, events: false}, optChannels = {};
+const OPT = {mechReports: false, trackLinks: false, returns: false, workEvents: false, kmAssign: false, waybills: false, wbRecipients: false, clients: false, routePlans: false, planCalc: false, tires: false, contracts: false, equipment: false, workshops: false, visits: false, gpsOdometer: false, odoGps: false, workOrders: false, woItems: false, events: false}, optChannels = {};
 const optOn = col => !!OPT[col];
 /* od migracji 063 wyliczenia kosztów planów są w osobnej tabeli (tylko kierownictwo) – w pamięci dalej jako plan.calc */
 function mergePlanCalc(){ S.routePlans.forEach(p => { const c = S.planCalc.find(x => x.id===p.id); p.calc = c && c.calc || {}; }); }

@@ -126,7 +126,8 @@ function dlDoneUi(e){
     : (doneKm || doneDate ? 'Następny termin liczy się od ostatniego wykonania + cykl.' : 'Wpisz, kiedy i przy jakim przebiegu ostatnio wykonano – następny termin policzy się sam.');
 }
 async function renewAfterSave(rn, deadlineId){
-  if (!rn.svc) return '';
+  if (rn.mechReport && typeof mechDecide==='function'){ try { await mechDecide(rn.mechReport, true); } catch(e){ handleWriteErr(e); } }
+  if (!rn.svc) return rn.mechReport ? ' (potwierdzone zgłoszenie mechanika)' : '';
   if ((rn.type==='Wymiana rozrządu' || rn.type==='Serwis olejowy') && !rn.km) return '';
   await db.collection('serviceEntries').doc().set({vehicleId: rn.vehicleId, date: rn.date, km: rn.km || null, description: rn.type,
     timingChange: rn.type==='Wymiana rozrządu', oilChange: rn.type==='Serwis olejowy', deadlineId, issueIds: []});

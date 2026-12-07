@@ -78,7 +78,7 @@ function viewRequests(){
   const bar = n ? `<div class="wo-bar-fix"><span><b>${n}</b> ${isPlural(n, 'pozycja', 'pozycje', 'pozycji')} · ${cars} ${isPlural(cars, 'auto', 'auta', 'aut')}</span><button type="button" class="ghost small" data-wo-clear>Wyczyść</button>${items.some(x => woPicked.has(x.key) && x.issue) ? `<button type="button" class="small" data-wo-noorder="*">${ic('check')}Załatwione bez zlecenia</button>` : ''}<button type="button" class="primary" data-wo-make>${ic('clip')}Zrób zlecenie</button></div>` : '';
   const done = S.issues.filter(i => i.status==='naprawione').sort((a, b) => (b.resolvedAt || b.date).localeCompare(a.resolvedAt || a.date));
   const doneHtml = `<details class="panel fold" ${woShowDone ? 'open' : ''} data-wo-done><summary class="sec-head"><h3>Naprawione</h3><span class="count">${done.length}</span></summary>${woShowDone ? `<div class="dl">${done.slice(0, 60).map(i => issueRow(i)).join('')}</div>` : ''}</details>`;
-  return head + (groups || `<div class="panel"><div class="empty"><p>Nic do zrobienia – brak otwartych usterek, informacji serwisowych i zbliżających się wymian oleju i rozrządu.</p></div></div>`) + doneHtml + bar;
+  return head + (typeof mechPanel==='function' ? mechPanel() : '') + (groups || `<div class="panel"><div class="empty"><p>Nic do zrobienia – brak otwartych usterek, informacji serwisowych i zbliżających się wymian oleju i rozrządu.</p></div></div>`) + doneHtml + bar;
 }
 
 /* ---------- informacja serwisowa (np. „wymienić rozrząd”) ---------- */

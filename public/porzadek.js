@@ -20,7 +20,8 @@ const INNER = {
 };
 const innerParent = t => Object.keys(INNER).find(p => INNER[p].some(([k]) => k===t && k!==p)) || '';
 const groupOf = t => { t = innerParent(t) || t; return Object.keys(GROUPS).find(g => GROUPS[g].some(([k]) => k===t)) || ''; };
-const tabAllowed = t => { const par = innerParent(t); if (par){ const e = INNER[par].find(([k]) => k===t); if (!e[2]()) return false; t = par; }
+const MECH_TABS = ['serwis-terminy', 'usterki'];
+const tabAllowed = t => { if (P().mechanic) return MECH_TABS.includes(t); const par = innerParent(t); if (par){ const e = INNER[par].find(([k]) => k===t); if (!e[2]()) return false; t = par; }
   const g = groupOf(t); if (!g) return true; const e = GROUPS[g].find(([k]) => k===t); return !!(e && e[2]()); };
 function innerTabs(){
   const par = INNER[tab] ? tab : innerParent(tab); if (!par || (par==='pojazdy' && cardId)) return '';
@@ -71,11 +72,12 @@ function navRemember(t){
 function syncNav(){
   document.querySelectorAll('[data-group]').forEach(a => {
     const g = a.dataset.group, first = GROUPS[g].find(([, , ok]) => ok());
-    a.hidden = !first || !!P().mycar || (a.id==='bb-usterki' && canDrive());
+    a.hidden = !first || !!P().mycar || (a.id==='bb-usterki' && canDrive()) || (!!P().mechanic && g!=='serwis');
     const last = navLast[g] && tabAllowed(navLast[g]) && groupOf(navLast[g])===g ? navLast[g] : null;
     if (first) a.setAttribute('href', '#' + (last || first[0]));
     const c = a.querySelector('.count'); if (c){ const x = groupCount(g); c.textContent = x.n; c.hidden = !x.n; c.classList.toggle('bad', x.bad); }
   });
+  document.querySelectorAll('#tabs a[data-tab], #bottombar a[data-tab]').forEach(a => { if (P().mechanic) a.hidden = true; else if (a.dataset.tab!=='moje' && a.hidden) a.hidden = false; });
   requestAnimationFrame(fitNav);
 }
 

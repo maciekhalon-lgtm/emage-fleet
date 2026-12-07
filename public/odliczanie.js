@@ -4,7 +4,7 @@
 'use strict';
 let cdType = 'Serwis olejowy';
 const CD_TYPES = [['Serwis olejowy', 'Olej'], ['Wymiana rozrządu', 'Rozrząd'], ['Przegląd gwarancyjny', 'Przegląd gwar.']];
-const cdOn = () => !!(P().manage || P().service);
+const cdOn = () => !!(P().manage || P().service || P().mechanic);
 function cdRows(type){
   const vs = S.vehicles.filter(v => v.status!=='wycofany');
   const rows = [], none = [];
@@ -35,7 +35,7 @@ function viewSvcCountdown(){
     const tone = r.s.cls==='bad' ? 'bad' : r.s.cls==='warn' ? 'warn' : r.s.cls==='soon' ? 'soon' : 'ok';
     const big = r.left == null ? '—' : r.left <= 0 ? `+${nf.format(-r.left)}` : nf.format(r.left);
     const lbl = r.left == null ? 'brak przebiegu' : r.left <= 0 ? 'km po terminie' : 'km zostało';
-    const act = canEditDoc('deadlines', r.d) ? `<button class="small ${tone==='bad' || tone==='warn' ? 'primary' : ''}" data-renew="${esc(r.d.id)}">Wykonane</button>` : '';
+    const act = canEditDoc('deadlines', r.d) ? `<button class="small ${tone==='bad' || tone==='warn' ? 'primary' : ''}" data-renew="${esc(r.d.id)}">Wykonane</button>` : (typeof mechBtn==='function' ? mechBtn('termin', r.d.id) : '');
     return `<div class="cd-row ${tone}">
       <div class="cd-left"><b class="num">${big}</b><span>${lbl}</span></div>
       <div class="cd-mid"><div class="cd-car">${plate(r.v.plate)}<span class="sub">${esc([r.v.make, r.v.model].filter(Boolean).join(' '))}</span></div>
@@ -44,10 +44,10 @@ function viewSvcCountdown(){
       <div class="cd-act"><span class="pill ${tone==='soon' ? 'warn' : tone}">${esc(r.s.txt)}</span>${act}</div></div>`;
   };
   const canSet = canCreate('deadlines');
-  return head + `<div class="panel"><div class="sec-head"><h3>${esc(CD_TYPES.find(([t]) => t===cdType)[1])} – od najbliższego</h3><span class="count">${rows.length}</span></div>
+  return head + (typeof mechPanel==='function' ? mechPanel('termin') : '') + `<div class="panel"><div class="sec-head"><h3>${esc(CD_TYPES.find(([t]) => t===cdType)[1])} – od najbliższego</h3><span class="count">${rows.length}</span></div>
       ${rows.length ? `<div class="cd-list">${rows.map(row).join('')}</div>` : '<p class="muted sec-empty">Żadne auto nie ma jeszcze tego terminu – ustaw go niżej.</p>'}</div>
     ${none.length ? `<details class="panel fold" ${rows.length ? '' : 'open'}><summary class="sec-head"><h3>Bez terminu</h3><span class="count">${none.length}</span></summary><div class="dl">
-      ${none.sort((a, b) => a.plate.localeCompare(b.plate)).map(v => `<div class="mini">${plate(v.plate)}<span><span class="sub">${esc([v.make, v.model].filter(Boolean).join(' '))}${v.km ? ' · ' + km(v.km) : ''}</span></span><span class="mini-r">${canSet ? `<button class="small" data-cd-set="${esc(v.id)}">Ustaw</button>` : ''}</span></div>`).join('')}</div></details>` : ''}`;
+      ${none.sort((a, b) => a.plate.localeCompare(b.plate)).map(v => `<div class="mini">${plate(v.plate)}<span><span class="sub">${esc([v.make, v.model].filter(Boolean).join(' '))}${v.km ? ' · ' + km(v.km) : ''}</span></span><span class="mini-r">${canSet ? `<button class="small" data-cd-set="${esc(v.id)}">Ustaw</button>` : ''}</span></div>`).join('')}</div></details>` : ''}` + (typeof mechMine==='function' ? mechMine() : '');
 }
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-cd-type]'); if (t){ cdType = t.dataset.cdType; render(); return; }

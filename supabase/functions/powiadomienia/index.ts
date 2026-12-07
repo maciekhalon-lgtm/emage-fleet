@@ -599,7 +599,7 @@ function warsawMidnight(iso: string){
   const u = Date.parse(iso + 'T00:00:00Z'), f = new Intl.DateTimeFormat('en-GB', {timeZone: 'Europe/Warsaw', hour: '2-digit', hour12: false}).format(new Date(u));
   return u - (Number(f) % 24) * 3600000;   // o 00:00 UTC w Polsce jest 01:00 (zima) albo 02:00 (lato)
 }
-async function workConn(sb: any, key: (k: string) => string){
+async function workConn(sb: any, key: (k: string) => string, noBorders = false){
   const db = key('GEOTAB_DATABASE'), user = (Deno.env.get('GEOTAB_USER') || '').trim(), pass = (Deno.env.get('GEOTAB_PASSWORD') || '').trim();
   if (!db || !user || !pass) return null;
   const host0 = (Deno.env.get('GEOTAB_SERVER') || 'my.geotab.com').trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
@@ -617,7 +617,7 @@ async function workConn(sb: any, key: (k: string) => string){
   const {data: mrow} = await sb.from('settings').select('value').eq('key', 'geotab_map').maybeSingle();
   const {map} = matchDevices(devices, vehicles || [], (mrow && mrow.value && mrow.value.map) || {});
   const devOf = new Map<string, string>(); map.forEach((v: Row, d: string) => devOf.set(v.id, d));
-  if (!bordersCache){
+  if (!bordersCache && !noBorders){
     const topo = await (await fetch('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json')).json();
     bordersCache = topoCountries(topo);
   }
@@ -898,6 +898,12 @@ Deno.serve(async (req) => {
     return new Response(ics(dd, stamp), {headers: {'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': 'inline; filename="emage-fleet.ics"', 'Cache-Control': 'max-age=1800'}});
   }
 
+  // link śledzenia dla klienta: GET ?sledz=<token> (tabela track_links, migracja 082) – pozycja auta i czas dojazdu
+  const sledz = new URL(req.url).searchParams.get('sledz');
+  if (req.method === 'GET' && sledz){
+    try { return json(await trackInfo(sb, key, sledz)); } catch (e) { return json({ok: false, msg: 'Chwilowo brak danych z GPS – spróbuj za minutę.', err: String((e as Error).message || e).slice(0, 120)}); }
+  }
+
   if (!key('VAPID_PUBLIC_KEY') || !key('VAPID_PRIVATE_KEY')) return json({error: 'Brak kluczy VAPID w sekretach funkcji'}, 500);
   // klucz publiczny: ten zapisany przez aplikację w bazie (settings 'push') jest pewny – sekret VAPID_PUBLIC_KEY tylko awaryjnie
   const {data: pushRow} = await sb.from('settings').select('value').eq('key', 'push').maybeSingle();
@@ -1061,3 +1067,42 @@ Deno.serve(async (req) => {
   }
   return json({today, users: report.length, report});
 });
+
+/* ===== Link śledzenia dla klienta (GET ?sledz=<token>) =====
+   Ważny tylko w dniach valid_from–valid_to (czas polski). Pozycję z Geotab pobieramy najwyżej raz na 90 s na link
+   (limit logowań Geotab), w pozostałych odpowiedziach – zapamiętana. Czas dojazdu: trasa drogowa (OSRM), awaryjnie w linii prostej. */
+async function trackInfo(sb: any, key: (k: string) => string, token: string){
+  if (!/^[a-f0-9]{32,80}$/.test(token)) return {ok: false, msg: 'Nieprawidłowy link śledzenia.'};
+  const {data: l} = await sb.from('track_links').select('*').eq('token', token).maybeSingle();
+  if (!l || l.revoked) return {ok: false, msg: 'Ten link śledzenia jest nieaktualny.'};
+  const today = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Warsaw'}).format(new Date());
+  const dm = (d: string) => d.slice(8, 10) + '.' + d.slice(5, 7);
+  const dest = l.dest_lat != null && l.dest_lng != null ? {name: l.dest_name || '', address: l.dest_address || '', lat: Number(l.dest_lat), lng: Number(l.dest_lng)} : (l.dest_name ? {name: l.dest_name, address: l.dest_address || ''} : null);
+  const base = {dest, validFrom: l.valid_from, validTo: l.valid_to};
+  if (today < l.valid_from) return {ok: false, ...base, msg: `Śledzenie będzie dostępne od ${dm(l.valid_from)}.`};
+  if (today > l.valid_to) return {ok: false, ...base, msg: 'Ten link śledzenia wygasł.'};
+  const out = (x: Row) => ({ok: true, ...base, pos: x.last_lat != null ? {lat: Number(x.last_lat), lng: Number(x.last_lng), at: x.last_at, driving: !!x.last_driving} : null,
+    etaMin: x.eta_min, distKm: x.dist_km != null ? Number(x.dist_km) : null, arrivedAt: x.arrived_at});
+  if (l.last_at && Date.now() - Date.parse(l.last_at) < 90000) return out(l);
+  const cn = await workConn(sb, key, true); if (!cn) return {ok: false, ...base, msg: 'Brak połączenia z GPS.'};
+  const dev = cn.devOf.get(l.vehicle_id); if (!dev) return {ok: false, ...base, msg: 'To auto nie ma lokalizatora GPS.'};
+  const st: Row[] = await cn.rpc(cn.host, 'Get', {typeName: 'DeviceStatusInfo', credentials: cn.cred, search: {deviceSearch: {id: dev}}, resultsLimit: 1});
+  const s0 = (st || [])[0]; if (!s0 || !s0.latitude) return {ok: false, ...base, msg: 'Brak aktualnej pozycji auta.'};
+  const pos = {lat: Number(s0.latitude), lng: Number(s0.longitude)};
+  const up: Row = {last_lat: pos.lat, last_lng: pos.lng, last_at: new Date().toISOString(), last_driving: !!s0.isDriving, eta_min: null, dist_km: null};
+  if (dest && 'lat' in dest){
+    const air = haversineKm(pos, dest as {lat: number; lng: number});
+    if (air <= 0.4){ up.eta_min = 0; up.dist_km = Math.round(air * 10) / 10; if (!l.arrived_at) up.arrived_at = new Date().toISOString(); }
+    else {
+      let km = air * 1.25, min = km / 65 * 60;
+      try {
+        const r = await fetch(`https://routing.openstreetmap.de/routed-car/route/v1/driving/${pos.lng},${pos.lat};${(dest as Row).lng},${(dest as Row).lat}?overview=false`, {signal: AbortSignal.timeout(6000)});
+        const j = await r.json(); const rt = j && j.routes && j.routes[0];
+        if (rt && rt.distance > 0){ km = rt.distance / 1000; min = rt.duration / 60 * 1.1; }   // +10%: bus jedzie wolniej niż osobówka
+      } catch (_) { /* zostaje szacunek w linii prostej */ }
+      up.eta_min = Math.round(min); up.dist_km = Math.round(km * 10) / 10;
+    }
+  }
+  await sb.from('track_links').update(up).eq('id', l.id);
+  return out({...l, ...up});
+}

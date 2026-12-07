@@ -2321,3 +2321,12 @@ body:has(#env-bar) .dm-tools{top:calc(86px + var(--sat))}
 .d-endday-btns{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:8px}
 .d-endday-btns .d-main{margin-top:0}
 .ho-gps{display:flex;align-items:center;gap:6px;margin-top:4px}
+/* mechanik – zgłoszenia do potwierdzenia */
+.mech-panel{border-color:var(--warn)}
+.mech-row{align-items:center}
+.mech-act{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
+@media (max-width:560px){.mech-row{flex-wrap:wrap}.mech-act{width:100%}}
+/* link śledzenia dla klienta */
+.tr-link{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+.tr-link input{flex:1 1 260px;min-width:0;font-size:14px}
+.tr-link a.small{display:inline-flex;align-items:center;padding:6px 10px;border:1px solid var(--line-2);border-radius:var(--r-sm);color:var(--ink);text-decoration:none;font-size:13px}

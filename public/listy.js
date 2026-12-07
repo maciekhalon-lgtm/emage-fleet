@@ -188,6 +188,7 @@ function wbPreview(w){
       <button class="primary" data-wb-print="${esc(w.id)}">Drukuj / PDF</button></div></div>
     ${w.printedAt ? `<p class="muted small">Ostatni wydruk: ${fdate(String(w.printedAt).slice(0, 10))} ${String(new Date(w.printedAt).toLocaleTimeString('pl-PL', {hour: '2-digit', minute: '2-digit'}))}${w.printedBy ? ` · ${esc(w.printedBy)}` : ''}</p>` : ''}
     <div class="wb-paper">${wbDocHtml(w, me && (me.full_name || me.email))}</div>
+    ${typeof trPanel==='function' ? trPanel(w) : ''}
     ${typeof zwWaybillPanel==='function' ? zwWaybillPanel(w) : ''}`;
 }
 

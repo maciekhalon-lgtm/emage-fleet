@@ -47,7 +47,7 @@ function render(){
   // Planer tras po odświeżeniu: zanim dane się wczytają, nie przerzucaj na Pulpit (żeby nie mignął)
   if ((!tabAllowed(tab) && !(tab==='mapa-tras' && dbState!=='live')) || (tab==='ustawienia' && !manage)){
     const g = groupOf(tab), first = g && GROUPS[g].find(([, , ok]) => ok());
-    tab = first ? first[0] : 'pulpit';
+    tab = first ? first[0] : P().mechanic ? 'serwis-terminy' : 'pulpit';
     history.replaceState(null, '', '#' + tab);   // adres zgodny z tym, co widać (zakładka niedostępna dla tej roli)
   }
   navRemember(tab); syncNav();
