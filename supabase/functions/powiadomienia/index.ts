@@ -449,21 +449,26 @@ export function buildWork(P: number, R: number, returned: boolean, trips0: WorkT
     if (last && last.kind === kind && s - last.end <= MIN){ last.end = Math.max(last.end, e); last.km += km; return; }
     ev.push({kind, start: s, end: e, km, country: null, cross_country: null, cross_ts: null});
   };
-  if (!trips.length){ push('praca', P, R); }
+  // praca inna tylko przez rozsądny czas: u klienta / na bazie do 1 h, przed pierwszym wyjazdem i po ostatnim przejeździe do 30 min – reszta to postój
+  const AT_PLACE = 60 * MIN, EDGE = 30 * MIN;
+  const workThenStop = (s: number, e: number, max: number) => { const w = e - s - max < GAP ? e - s : max; push('praca', s, s + w); if (e - s - w >= MIN) push('postoj', s + w, e); };
+  const stopThenWork = (s: number, e: number, max: number) => { const w = e - s - max < GAP ? e - s : max; if (e - s - w >= MIN) push('postoj', s, e - w); push('praca', e - w, e); };
+  if (!trips.length){ workThenStop(P, R, EDGE); }
   else {
-    if (trips[0].start - P >= MIN) push('praca', P, trips[0].start);
+    if (trips[0].start - P >= MIN) stopThenWork(P, trips[0].start, EDGE);
     trips.forEach((t, i) => {
       push('jazda', t.start, t.stop, t.km || 0);
       const nx = trips[i + 1];
       if (nx){
         const gap = nx.start - t.stop, atPlace = t.lat != null && t.lng != null && places.some(p => near({lat: t.lat as number, lng: t.lng as number}, p) <= 0.4);
-        if (atPlace && gap >= 2 * MIN) push('praca', t.stop, nx.start);   // u klienta / na bazie: rozładunek, załadunek – także krótki
+        if (atPlace && gap >= 2 * MIN) workThenStop(t.stop, nx.start, AT_PLACE);   // u klienta / na bazie: rozładunek, załadunek – także krótki
         else if (gap < GAP) push('jazda', t.stop, nx.start);
         else push('postoj', t.stop, nx.start);
       } else if (R - t.stop >= MIN){
-        if (returned) push('praca', t.stop, R);
+        if (returned) workThenStop(t.stop, R, EDGE);
         else if (liveMoving) push('jazda', t.stop, R);   // auto właśnie jedzie (przejazd jeszcze się nie zamknął w GPS) – to nie postój
-        else push(t.lat != null && t.lng != null && places.some(p => near({lat: t.lat as number, lng: t.lng as number}, p) <= 0.4) ? 'praca' : 'postoj', t.stop, R);
+        else if (t.lat != null && t.lng != null && places.some(p => near({lat: t.lat as number, lng: t.lng as number}, p) <= 0.4)) workThenStop(t.stop, R, AT_PLACE);
+        else push('postoj', t.stop, R);
       }
     });
   }

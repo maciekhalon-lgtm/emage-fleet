@@ -61,7 +61,7 @@ function openHandover(id, kind, vehicleId){
   $('#dlg-body').innerHTML = where + `<div class="ho-rest" ${kind==='return' ? 'hidden' : ''}>
     <div class="field full"><span class="ho-car">${plate(v.plate)} <b>${esc(v.make)} ${esc(v.model)}</b></span>
       ${b ? `<span class="muted">${esc(dName(b.driverId))} · ${fdate(b.from)}${b.to!==b.from?'–'+fdate(b.to):''}${b.purpose?' · '+esc(b.purpose):''}</span>` : '<span class="muted">Auto na dzisiejszy dzień pracy</span>'}</div>
-    <div class="field"><label for="ho-km">Stan licznika (km) *</label><input id="ho-km" type="number" inputmode="numeric" min="1" placeholder="${minKm ? 'co najmniej '+new Intl.NumberFormat('pl-PL').format(minKm) : ''}" required><span class="muted small">Ostatni zapis: ${km(minKm)}</span></div>
+    <div class="field"><label for="ho-km">Stan licznika (km) *</label><input id="ho-km" type="number" inputmode="numeric" min="1" placeholder="${minKm ? 'co najmniej '+new Intl.NumberFormat('pl-PL').format(minKm) : ''}" required><span class="muted small">Ostatni zapis: ${km(minKm)}</span>${hoGpsHint(kind, vid, minKm)}</div>
     ${kind==='pickup' && S.routes.some(r => r.active!==false) ? `<div class="field full"><label for="ho-route">Trasa</label>${routeSelect('ho-route', b && b.routeId)}${b && b.routeId ? '<span class="muted small">Podpowiedziana przez kierownika – możesz zmienić.</span>' : ''}</div>` : ''}
     ${kind==='pickup' ? (modOn('obsada') ? crewField(b ? b.driverId : myDriverId(), b && b.coDriverId) : '') : (b && b.coDriverId ? `<div class="field full"><span class="pill info">Podwójna obsada: ${esc(crewName(b))}</span><span class="muted small">Zdanie musi potwierdzić drugi kierowca – do tego czasu auto czeka.</span></div>` : '')}
     ${ev ? '' : `<div class="field full ho-fuel"><span class="label">Bak ${kind==='pickup' ? 'przy przejęciu' : 'przy zdaniu'} *</span>
@@ -267,3 +267,16 @@ function crewChangesPanel(){
     ${rows ? `<div class="panel tablewrap"><table><thead><tr><th>Kiedy</th><th>Auto</th><th>Kierowca</th><th class="r">Przebieg</th><th>Powód / kto</th></tr></thead><tbody>${rows}</tbody></table></div>`
       : '<div class="panel empty"><p>Brak zmian obsady. Przekazanie auta zrobisz przyciskiem „Przekaż” przy aucie w trasie (Grafik → Teraz w trasie albo karta pojazdu).</p></div>'}</div>`;
 }
+
+/* kierownik zamyka auto za kierowcę: podpowiedź licznika z GPS (żeby nie zamykać z 0 km) */
+function hoGpsEst(vid){
+  const g = (S.gpsOdometer || []).filter(x => x.vehicleId===vid && Number(x.km) > 0).sort((a, b) => a.day < b.day ? 1 : -1)[0];
+  return g ? Math.round(Number(g.km) + ((typeof gpsAtIdx==='function' ? gpsAtIdx().off.get(vid) : 0) || 0)) : null;
+}
+function hoGpsHint(kind, vid, minKm){
+  if (kind!=='return' || !P().manage) return '';
+  const est = hoGpsEst(vid);
+  if (!est || est - (minKm || 0) <= 20) return '';
+  return `<span class="small ho-gps">Według GPS ok. <b>${km(est)}</b> <button type="button" class="small" data-ho-gps="${est}">Wpisz</button></span>`;
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-ho-gps]'); if (!b) return; e.preventDefault(); const i = $('#ho-km'); if (i){ i.value = b.dataset.hoGps; i.dispatchEvent(new Event('input', {bubbles: true})); } });

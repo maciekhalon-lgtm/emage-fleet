@@ -2320,3 +2320,4 @@ body:has(#env-bar) .dm-tools{top:calc(86px + var(--sat))}
 .wb-print .wb-sign{margin-top:10mm}
 .d-endday-btns{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:8px}
 .d-endday-btns .d-main{margin-top:0}
+.ho-gps{display:flex;align-items:center;gap:6px;margin-top:4px}
