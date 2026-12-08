@@ -86,7 +86,9 @@ async function mechApprove(id){
   if (!d){ try { await mechDecide(id, true, 'termin już nie istnieje'); } catch(err){ handleWriteErr(err); } return; }
   if (d.type==='Przegląd gwarancyjny' || d.type==='Koniec gwarancji'){   // osobny formularz gwarancji – potwierdzamy i otwieramy go
     try { await mechDecide(id, true); } catch(err){ return handleWriteErr(err); }
-    renew(d.id); return;
+    renew(d.id);
+    setTimeout(() => { const wd = $('#wd-d'), wk = $('#wd-k'); if (wd) wd.value = r.doneDate; if (wk && r.km){ wk.value = r.km; wk.dispatchEvent(new Event('input', {bubbles: true})); } }, 60);
+    return;
   }
   renew(d.id);   // zwykły formularz „Wykonane” – z datą i przebiegiem od mechanika; po zapisie zgłoszenie się potwierdza
   if (editing && editing.renew) editing.renew.mechReport = id;

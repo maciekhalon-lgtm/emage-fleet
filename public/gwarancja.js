@@ -124,6 +124,7 @@ function openWarrantyDone(vid){
     <label class="field"><span class="label">Warsztat</span><input id="wd-w" placeholder="np. ASO Iveco"></label>
     <label class="field"><span class="label">Koszt netto (zł)</span><input id="wd-c" type="number" inputmode="decimal" min="0" step="0.01" placeholder="doda się sam do kosztów"></label>
     <label class="field"><span class="label">Uwagi</span><input id="wd-n"></label>
+    <label class="field full chk"><input id="wd-oil" type="checkbox" checked> Przy przeglądzie wymieniono olej – termin oleju liczy się od nowa od tego przebiegu</label>
     <p class="field full small" id="wd-info" style="margin:0;display:block"></p>
     <div class="warnline" id="dlg-warn" hidden></div>`;
   $('#dlg-save').textContent = 'Zapisz przegląd'; $('#dlg-del').hidden = true; $('#scrim').hidden = false;
@@ -149,9 +150,10 @@ async function saveWarrantyDone(vid){
       await refresh('deadlines'); ins = wrInsp(vid); }
     else if (Number(ins.intervalKm) !== st || ins.date) await db.collection('deadlines').doc(ins.id).update({intervalKm: st, intervalMonths: null});
     await db.collection('serviceEntries').doc().set({vehicleId: vid, date: d, km: k, description: WR_INSP, workshop: $('#wd-w').value.trim() || null,
-      cost: c, note: $('#wd-n').value.trim() || null, deadlineId: ins ? ins.id : null, issueIds: []});
+      cost: c, note: $('#wd-n').value.trim() || null, deadlineId: ins ? ins.id : null, issueIds: [], oilChange: !!($('#wd-oil') && $('#wd-oil').checked)});
     await Promise.all(['deadlines','serviceEntries','costs','vehicles'].map(c => typeof refresh==='function' ? refresh(c) : null));
-    closeForm(); toast(`Zapisano przegląd – następny przy ${km(k + st)}`);
+    const oilDl = $('#wd-oil') && $('#wd-oil').checked ? S.deadlines.find(x => x.vehicleId===vid && x.type==='Serwis olejowy') : null;
+    closeForm(); toast(`Zapisano przegląd – następny przy ${km(k + st)}${oilDl && oilDl.kmDue ? ` · olej następny przy ${km(oilDl.kmDue)}` : ''}`);
   } catch(err){ handleWriteErr(err); }
   finally { btn.disabled = false; }
 }
