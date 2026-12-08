@@ -8,7 +8,14 @@ const partsCanSee = () => !!(P().manage || P().service || P().mechanic);
 let partsQ = '', partOpen = '';
 
 const vModel = v => [v && v.make, v && v.model].filter(Boolean).join(' ').trim();
-const partFits = (p, v) => !p.models || !p.models.length || p.models.some(m => vModel(v).toLowerCase().includes(String(m).toLowerCase()));
+const partVids = p => (p.vehicleIds || []).filter(id => byId('vehicles', id));
+const partFits = (p, v) => partVids(p).length ? partVids(p).includes(v && v.id) : (!p.models || !p.models.length || p.models.some(m => vModel(v).toLowerCase().includes(String(m).toLowerCase())));
+const partHasFit = p => partVids(p).length > 0 || (p.models && p.models.length > 0);
+function partFitTxt(p){
+  const ps = partVids(p).map(id => byId('vehicles', id).plate).sort();
+  if (ps.length) return ps.length > 4 ? `${ps.slice(0, 4).join(', ')} +${ps.length - 4}` : ps.join(', ');
+  return p.models && p.models.length ? p.models.join(', ') : '';
+}
 const partLow = p => p.active!==false && Number(p.minQty) > 0 && Number(p.stock) <= Number(p.minQty);
 const partsLow = () => S.parts.filter(partLow).sort((a, b) => (a.stock - a.minQty) - (b.stock - b.minQty));
 const qtyTxt = (n, unit) => `${String(Math.round(Number(n || 0) * 100) / 100).replace('.', ',')} ${unit || 'szt'}`;
@@ -20,7 +27,7 @@ function viewParts(){
   if (!partsCanSee()) return '';
   if (!partsOn()) return `<div class="bar"><h2>Magazyn części</h2></div>${loadingOr('parts', `<div class="panel empty"><p>Magazyn części wymaga uruchomienia migracji 084 w bazie.</p></div>`)}`;
   const q = partsQ.trim().toLowerCase(), man = !!P().manage;
-  const list = S.parts.filter(p => p.active!==false).filter(p => !q || [p.name, p.code, p.supplier, ...(p.models || [])].join(' ').toLowerCase().includes(q))
+  const list = S.parts.filter(p => p.active!==false).filter(p => !q || [p.name, p.code, p.supplier, ...(p.models || []), ...partVids(p).map(id => byId('vehicles', id).plate)].join(' ').toLowerCase().includes(q))
     .sort((a, b) => (partLow(b) - partLow(a)) || a.name.localeCompare(b.name, 'pl'));
   const low = partsLow();
   const head = `<div class="bar"><h2>Magazyn części</h2><div class="tools">${man ? `<button class="ghost" data-part-xlsx>${ic('download')}Excel</button>
@@ -33,7 +40,7 @@ function viewParts(){
   const rows = list.map(p => { const [tone, lab] = partState(p), mv = partOpen===p.id ? S.partMoves.filter(m => m.partId===p.id).sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt)).slice(0, 15) : [];
     return `<tr class="${partOpen===p.id ? 'zw-on' : ''}"><td data-l="Część"><button type="button" class="linkish" data-part-open="${esc(p.id)}"><b>${esc(p.name)}</b></button>${p.code ? `<span class="sub">${esc(p.code)}</span>` : ''}</td>
       <td class="num" data-l="Stan"><b>${qtyTxt(p.stock, p.unit)}</b></td><td class="num" data-l="Próg">${Number(p.minQty) > 0 ? qtyTxt(p.minQty, p.unit) : '—'}</td>
-      <td data-l="Status"><span class="pill ${tone}">${lab}</span></td><td data-l="Pasuje do">${p.models && p.models.length ? esc(p.models.join(', ')) : '<span class="muted">wszystkie auta</span>'}</td>
+      <td data-l="Status"><span class="pill ${tone}">${lab}</span></td><td data-l="Pasuje do">${partHasFit(p) ? `<span title="${esc(partVids(p).map(id => byId('vehicles', id).plate).sort().join(', '))}">${esc(partFitTxt(p))}</span>` : '<span class="muted">wszystkie auta</span>'}</td>
       <td data-l="Dostawca">${esc(p.supplier || '')}</td>
       <td class="r">${man ? `<button type="button" class="small ghost" data-part-move="zuzycie" data-part="${esc(p.id)}">Wydaj na auto</button><button type="button" class="small ghost" data-part-move="korekta" data-part="${esc(p.id)}">Korekta</button><button type="button" class="small ghost" data-part-edit="${esc(p.id)}">Edytuj</button>` : ''}</td></tr>
       ${partOpen===p.id ? `<tr class="part-hist"><td colspan="7">${mv.length ? mv.map(m => `<div class="mini"><span class="num">${fdate(m.date)}</span><span class="pill ${m.kind==='dostawa' ? 'ok' : m.kind==='zuzycie' ? 'info' : ''}">${m.kind==='dostawa' ? 'Dostawa' : m.kind==='zuzycie' ? 'Zużycie' : 'Korekta'}</span>
@@ -45,12 +52,14 @@ function viewParts(){
 
 /* ---------- formularze kierownika ---------- */
 function openPartForm(id){
-  const p = id ? byId('parts', id) : null, models = allModels();
+  const p = id ? byId('parts', id) : null;
+  const vs = S.vehicles.filter(v => v.status!=='wycofany'), sel = new Set(p ? (partVids(p).length ? partVids(p) : vs.filter(v => partHasFit(p) && partFits(p, v)).map(v => v.id)) : []);
+  const groups = [...new Set(vs.map(v => vModel(v) || 'Inne'))].sort((a, b) => a.localeCompare(b, 'pl')).map(m => [m, vs.filter(v => (vModel(v) || 'Inne')===m).sort((a, b) => a.plate.localeCompare(b.plate))]);
   editing = {col: 'part', base: {}, special: async () => {
     const w = $('#dlg-warn'), name = $('#pt-name').value.trim();
     if (!name){ w.textContent = 'Podaj nazwę części.'; w.hidden = false; return; }
     const data = {name, code: $('#pt-code').value.trim() || null, unit: $('#pt-unit').value, minQty: Number($('#pt-min').value || 0),
-      models: [...document.querySelectorAll('[data-pt-model]:checked')].map(c => c.value), supplier: $('#pt-sup').value.trim() || null,
+      vehicleIds: [...document.querySelectorAll('[data-pt-veh]:checked')].map(c => c.value), models: [], supplier: $('#pt-sup').value.trim() || null,
       price: $('#pt-price').value ? Number($('#pt-price').value) : null, note: $('#pt-note').value.trim() || null};
     const btn = $('#dlg-save'); btn.disabled = true;
     try {
@@ -68,7 +77,9 @@ function openPartForm(id){
     <div class="field"><label for="pt-min">Próg zamówienia</label><input id="pt-min" type="number" inputmode="decimal" min="0" step="any" value="${p ? p.minQty : ''}" placeholder="np. 3"></div>
     <div class="field"><label for="pt-sup">Dostawca</label><input id="pt-sup" value="${esc(p ? p.supplier || '' : '')}"></div>
     <div class="field"><label for="pt-price">Cena za ${esc(p ? p.unit : 'szt')} (zł)</label><input id="pt-price" type="number" inputmode="decimal" min="0" step="0.01" value="${p && p.price != null ? p.price : ''}"></div>
-    <div class="field full"><span class="label">Pasuje do aut (nic nie zaznaczone = do wszystkich)</span><div class="pt-models">${models.map(m => `<label class="chk"><input type="checkbox" data-pt-model value="${esc(m)}" ${p && (p.models || []).includes(m) ? 'checked' : ''}> ${esc(m)}</label>`).join('')}</div></div>
+    <div class="field full"><span class="label">Pasuje do aut (nic nie zaznaczone = do wszystkich)</span>
+      ${groups.map(([m, list]) => `<div class="pt-group"><div class="pt-ghead"><b>${esc(m)}</b><button type="button" class="small ghost" data-pt-all="${esc(m)}">zaznacz wszystkie</button></div>
+        <div class="pt-models">${list.map(v => `<label class="chk"><input type="checkbox" data-pt-veh data-pt-m="${esc(m)}" value="${esc(v.id)}" ${sel.has(v.id) ? 'checked' : ''}> ${esc(v.plate)}</label>`).join('')}</div></div>`).join('')}</div>
     <div class="field full"><label for="pt-note">Notatka</label><input id="pt-note" value="${esc(p ? p.note || '' : '')}"></div>
     <p class="muted small field full">Gdy stan spadnie do progu zamówienia, dostaniesz powiadomienie „Zamów: …” i część pojawi się w „Do zamówienia”.</p>
     ${p ? `<div class="field full"><button type="button" class="small ghost danger" data-part-off="${esc(p.id)}">Usuń część z magazynu</button></div>` : ''}
@@ -111,7 +122,7 @@ function openPartMove(kind, partId){
 function partsPicker(vid, pre){
   if (!partsOn() || !S.parts.length) return '';
   const v = byId('vehicles', vid) || {}, act = S.parts.filter(p => p.active!==false);
-  const fit = act.filter(p => p.models && p.models.length && partFits(p, v)), other = act.filter(p => !fit.includes(p)).sort((a, b) => a.name.localeCompare(b.name, 'pl'));
+  const fit = act.filter(p => partHasFit(p) && partFits(p, v)), other = act.filter(p => !fit.includes(p)).sort((a, b) => a.name.localeCompare(b.name, 'pl'));
   const row = p => `<label class="pt-use"><span>${esc(p.name)}${p.code ? ` <span class="muted small">${esc(p.code)}</span>` : ''}<span class="sub">na stanie ${qtyTxt(p.stock, p.unit)}</span></span>
     <input type="number" inputmode="decimal" min="0" step="any" placeholder="0" data-pt-use="${esc(p.id)}" value="${pre && pre[p.id] ? pre[p.id] : ''}" aria-label="Ile użyto: ${esc(p.name)}"></label>`;
   return `<div class="field full"><span class="label">Użyte części z magazynu</span>
@@ -131,7 +142,7 @@ async function partsOrderCopy(){
 function partsExcel(){
   const n = v => ({v, s: 9});
   const rows = [['Część', 'Nr katalogowy', 'Stan', 'Jedn.', 'Próg zamówienia', 'Status', 'Pasuje do', 'Dostawca', 'Cena'].map(v => ({v, s: 3})),
-    ...S.parts.filter(p => p.active!==false).sort((a, b) => a.name.localeCompare(b.name, 'pl')).map(p => [n(p.name), n(p.code || ''), n(Number(p.stock)), n(p.unit), n(Number(p.minQty)), n(partState(p)[1]), n((p.models || []).join(', ')), n(p.supplier || ''), n(p.price != null ? Number(p.price) : '')])];
+    ...S.parts.filter(p => p.active!==false).sort((a, b) => a.name.localeCompare(b.name, 'pl')).map(p => [n(p.name), n(p.code || ''), n(Number(p.stock)), n(p.unit), n(Number(p.minQty)), n(partState(p)[1]), n(partVids(p).map(id => byId('vehicles', id).plate).sort().join(', ') || (p.models || []).join(', ')), n(p.supplier || ''), n(p.price != null ? Number(p.price) : '')])];
   const blob = xlsxMini({sheets: [{name: 'Magazyn', cols: [30, 16, 8, 6, 14, 14, 30, 20, 10], rows}]}), a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = `Magazyn części ${today()}.xlsx`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
@@ -141,6 +152,8 @@ document.addEventListener('click', async e => {
   if (e.target.closest('[data-part-new]')){ e.preventDefault(); openPartForm(); return; }
   const ed = e.target.closest('[data-part-edit]'); if (ed){ e.preventDefault(); openPartForm(ed.dataset.partEdit); return; }
   const mv = e.target.closest('[data-part-move]'); if (mv){ e.preventDefault(); openPartMove(mv.dataset.partMove, mv.dataset.part); return; }
+  const ga = e.target.closest('[data-pt-all]');
+  if (ga){ e.preventDefault(); const cbs = [...document.querySelectorAll('[data-pt-veh]')].filter(c => c.dataset.ptM===ga.dataset.ptAll); const on = !cbs.every(c => c.checked); cbs.forEach(c => { c.checked = on; }); return; }
   if (e.target.closest('[data-part-order]')){ e.preventDefault(); partsOrderCopy(); return; }
   if (e.target.closest('[data-part-xlsx]')){ e.preventDefault(); partsExcel(); return; }
   const off = e.target.closest('[data-part-off]');
