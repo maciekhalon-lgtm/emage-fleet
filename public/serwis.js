@@ -336,18 +336,23 @@ function openWoEdit(id){
     const adds = todo.filter(x => addKeys.includes(x.key)).map(x => ({order_id: id, vehicle_id: x.vid, issue_id: x.issue ? x.issue.id : null, deadline_id: x.deadline ? x.deadline.id : null, kind: x.kind, title: String(x.title).slice(0, 200), status: 'zlecone'}));
     [...new Set([...vids, ...adds.map(a => a.vehicle_id)])].forEach(vid => woExtrasOf('we', vid).forEach(e => adds.push({order_id: id, vehicle_id: vid, issue_id: null, deadline_id: null, kind: e.kind, title: e.title, status: 'zlecone'})));
     if (items.length - del.length + adds.length <= 0) return warn('Na zleceniu nie zostałaby żadna pozycja – zamiast tego anuluj zlecenie.');
+    const ren = [...document.querySelectorAll('[data-woe-title]')].map(i => ({id: i.dataset.woeTitle, title: i.value.trim()}))
+      .filter(r => !del.includes(r.id) && r.title !== ((items.find(x => x.id===r.id) || {}).title || ''));
+    if (ren.some(r => !r.title)) return warn('Pozycja nie może być pusta – wpisz treść albo zaznacz „usuń”.');
     const btn = $('#dlg-save'); btn.disabled = true;
     try {
       const r1 = await sb.from('work_orders').update({workshop_id: wsObj ? wsObj.id : null, workshop: wsName, date, note: note || null}).eq('id', id); if (r1.error) throw dbErr(r1.error);
+      for (const r of ren){ const rr = await sb.from('work_order_items').update({title: r.title.slice(0, 200)}).eq('id', r.id); if (rr.error) throw dbErr(rr.error); }
       if (del.length){ const r2 = await sb.from('work_order_items').delete().in('id', del); if (r2.error) throw dbErr(r2.error); }
       if (adds.length){ const r3 = await sb.from('work_order_items').insert(adds); if (r3.error) throw dbErr(r3.error); }
       addKeys.forEach(k => woPicked.delete(k));
       await Promise.all(['workOrders', 'woItems', 'issues'].map(c => refresh(c)));
-      closeForm(); toast(`Zapisano zmiany w zleceniu${del.length ? ` · usunięto ${del.length}` : ''}${adds.length ? ` · dodano ${adds.length}` : ''}`);
-      if (del.length || adds.length) setTimeout(() => printWorkOrders(id), 200);   // pozycje się zmieniły – od razu aktualny wydruk dla warsztatu
+      closeForm(); toast(`Zapisano zmiany w zleceniu${ren.length ? ` · poprawiono ${ren.length}` : ''}${del.length ? ` · usunięto ${del.length}` : ''}${adds.length ? ` · dodano ${adds.length}` : ''}`);
+      if (del.length || adds.length || ren.length) setTimeout(() => printWorkOrders(id), 200);   // pozycje się zmieniły – od razu aktualny wydruk dla warsztatu
     } catch(err){ handleWriteErr(err); } finally { btn.disabled = false; }
   }};
-  const itemRow = x => `<li><label class="check small"><input type="checkbox" data-woe-del="${esc(x.id)}"> <span>usuń</span></label> <b>${esc(x.title)}</b>${woItemInfo(x).slice(0, 1).map(t => `<span class="sub pre">${esc(t)}</span>`).join('')}</li>`;
+  const itemRow = x => `<li class="woe-item"><div class="woe-row"><input class="woe-title" data-woe-title="${esc(x.id)}" value="${esc(x.title)}" maxlength="200" aria-label="Treść pozycji">
+    <label class="check small"><input type="checkbox" data-woe-del="${esc(x.id)}"> usuń</label></div>${woItemInfo(x).slice(0, 1).map(t => `<span class="sub pre">${esc(t)}</span>`).join('')}</li>`;
   const todoRow = x => `<li><label class="check small"><input type="checkbox" data-woe-add="${esc(x.key)}"> <b>${esc(x.title)}</b></label><span class="sub">${x.sub || ''}</span></li>`;
   $('#dialog').classList.add('dlg-wide');
   $('#dlg-title').textContent = `Edytuj zlecenie ${o.no || ''}`.trim();
@@ -355,7 +360,7 @@ function openWoEdit(id){
       <input id="woe-ws-txt" placeholder="nazwa warsztatu" value="${wsSel ? '' : esc(o.workshop || '')}" style="margin-top:6px" ${wsSel ? 'hidden' : ''}></div>
     <div class="field"><label for="woe-date">Data oddania auta *</label><input id="woe-date" type="date" value="${esc(o.date || today())}"></div>
     <div class="field full"><label for="woe-note">Uwagi do warsztatu</label><textarea id="woe-note">${esc(o.note || '')}</textarea></div>
-    <div class="field full"><span class="label">Pozycje na zleceniu – zaznacz „usuń”, żeby zdjąć (usterka wróci do Zgłoszeń)</span>
+    <div class="field full"><span class="label">Pozycje na zleceniu – treść możesz poprawić, „usuń” zdejmuje pozycję (usterka wróci do Zgłoszeń)</span>
       <div class="wo-sum">${vids.map(vid => `<div>${vPlate(vid)}<ul>${items.filter(x => x.vehicleId===vid).map(itemRow).join('')}
         ${(tByV[vid] || []).map(todoRow).join('')}</ul>${woExtrasHtml('we', vid, items.filter(x => x.vehicleId===vid).map(x => x.title))}</div>`).join('')}</div></div>
     ${otherV.length ? `<details class="field full"><summary class="small"><b>Dodaj pozycje innych aut</b> (${otherV.length} ${isPlural(otherV.length, 'auto', 'auta', 'aut')} ma otwarte zgłoszenia lub terminy)</summary>

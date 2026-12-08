@@ -2354,3 +2354,6 @@ body:has(#env-bar) .dm-tools{top:calc(86px + var(--sat))}
 .parts-tbl tr.part-hist .mini{gap:10px;align-items:center}
 .pt-group{margin:6px 0 10px}
 .pt-ghead{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.woe-item{list-style:none;margin:0 0 8px}
+.woe-row{display:flex;gap:8px;align-items:center}
+.woe-title{flex:1;min-width:0;font-weight:600;font-size:16px}
