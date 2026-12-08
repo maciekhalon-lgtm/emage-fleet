@@ -2357,3 +2357,7 @@ body:has(#env-bar) .dm-tools{top:calc(86px + var(--sat))}
 .woe-item{list-style:none;margin:0 0 8px}
 .woe-row{display:flex;gap:8px;align-items:center}
 .woe-title{flex:1;min-width:0;font-weight:600;font-size:16px}
+/* Zgłoszenia: każde auto jako osobna karta, wyraźnie oddzielona */
+.panel.wo-veh{margin:0 0 18px;border:1px solid var(--line-2);border-radius:14px;overflow:hidden;box-shadow:0 1px 3px rgba(16,23,34,.06)}
+.panel.wo-veh > .sec-head{background:var(--surface-2,#f6f7f9);border-bottom:1px solid var(--line-2);margin:0;padding:12px 16px}
+.panel.wo-veh + .panel.wo-veh{margin-top:0}
