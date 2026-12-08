@@ -2337,3 +2337,8 @@ body:has(#env-bar) .dm-tools{top:calc(86px + var(--sat))}
 .pal-tbl td.num,.pal-tbl th.num{text-align:right;font-variant-numeric:tabular-nums}
 .pal-tbl tr.pal-end td{border-top:2px solid var(--line-2)}
 .pal-moves td.num{font-variant-numeric:tabular-nums}
+.pal-box{display:flex;flex-direction:column;gap:8px;margin:10px 0;padding:12px}
+.d-state.pal-box{flex-direction:row;align-items:center;justify-content:space-between}
+.ho-pal-act{display:flex;gap:8px}
+.ho-pal .small b{display:block;margin-top:6px}
+.pal-tbl tr.pal-gap td{padding:2px;border:0}

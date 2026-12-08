@@ -147,6 +147,7 @@ function viewMyCar(){
       ${myDueNote(v)}
       ${bkOverdue(active) ? `<div class="d-state warn">${ic('alert')}<span>Masz to auto od <b>${active.pickupTs ? new Date(active.pickupTs).toLocaleString('pl-PL', {timeZone: 'Europe/Warsaw', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}) : fdate(active.from)}</b> i go nie zdałeś. Jedziesz dalej tym autem? Jeśli nie – zdaj je teraz.</span></div>
       <button class="d-main" data-continue="${esc(active.id)}">${ic('check')}Jadę dalej</button>` : ''}
+      ${typeof palDriverBox==='function' ? palDriverBox(active) : ''}
       ${endDayHint(active)}
       <button class="${bkOverdue(active) ? 'd-main ghost' : 'd-main'}" data-ho="return" data-id="${esc(active.id)}">${ic('key')}Zdaj auto</button>
     </section>`;

@@ -248,7 +248,7 @@ async function refresh(col){
   if ((col==='tires' || col==='contracts' || col==='equipment' || col==='workshops' || col==='visits' || col==='gpsOdometer' || col==='odoGps' || col==='workOrders' || col==='woItems' || col==='events') && !P().manage && !P().service && !(P().mechanic && (col==='gpsOdometer' || col==='odoGps'))){ got[col] = true; return; }
   if (col==='serviceEntries' && !P().service && !P().mechanic) return;
   if (col==='trackLinks' && !P().manage){ got[col] = true; return; }
-  if (col==='palletMoves' && !P().manage){ got[col] = true; return; }
+  if (col==='palletMoves' && !P().manage && !canDrive()){ got[col] = true; return; }
   if (col==='mechReports' && !P().manage && !P().service && !P().mechanic){ got[col] = true; return; }
   if (col==='planCalc' && !P().manage){ got[col] = true; return; }
   if (col==='workEvents'){   // karta pracy: wpisy wczytuje widok (kierowca + miesiąc); tu tylko sprawdzamy, czy tabela jest
