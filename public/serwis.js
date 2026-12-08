@@ -14,7 +14,7 @@ const WO_EXTRAS = [['olej', 'Wymiana oleju i filtra oleju'], ['inne', 'Filtr pow
 /* checkboxy dodatkowych prac dla auta (pomija to, co już jest na zleceniu) */
 function woExtrasHtml(pre, vid, have){
   const has = t => have.some(h => normTxt(h)===normTxt(t)) || (t.startsWith('Wymiana oleju') && have.some(h => /olej/i.test(h)));
-  return `<div class="wo-extras"><span class="label">${pre==='wm' ? 'Dodatkowo do wykonania' : 'Wykonano dodatkowo'}</span><div class="wo-ex-list">${WO_EXTRAS.map(([k, t], i) => has(t) ? '' :
+  return `<div class="wo-extras"><span class="label">${pre==='wm' || pre==='we' ? 'Dodatkowo do wykonania' : 'Wykonano dodatkowo'}</span><div class="wo-ex-list">${WO_EXTRAS.map(([k, t], i) => has(t) ? '' :
     `<label class="check small"><input type="checkbox" data-wo-ex="${pre}-${esc(vid)}" data-kind="${k}" value="${esc(t)}"> ${esc(t)}</label>`).join('')}</div>
     <input data-wo-ex-txt="${pre}-${esc(vid)}" placeholder="Inne – wpisz, np. wymiana amortyzatorów (kilka po przecinku)"></div>`;
 }
