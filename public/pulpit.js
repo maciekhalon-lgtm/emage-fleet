@@ -211,7 +211,7 @@ function viewDashboard(){
   ].join('');
   const myCar = canDrive() && typeof myActive==='function' ? myActive() : null;
   const myCarTile = myCar ? `<a class="tile" href="#moje"><span class="t-ic">${ic('key')}</span><span class="t-txt"><b>Prowadzisz ${esc(byId('vehicles', myCar.vehicleId)?.plate || '')}</b><span>Przejęte ${fdate(myCar.pickup.at)} · zatankuj albo zdaj pojazd w „Moje auto”</span></span>${ic('chev','chev')}</a>` : '';
-  return `<div class="section dash">${head}${sinceLastVisit()}${typeof mechPanel==='function' ? mechPanel() : ''}${myCarTile}<div class="kpis k3">${kp}</div>
+  return `<div class="section dash">${head}${sinceLastVisit()}${typeof mechPanel==='function' ? mechPanel() : ''}${typeof partsDash==='function' ? partsDash() : ''}${myCarTile}<div class="kpis k3">${kp}</div>
     <div class="dgrid"><div class="dcol">${attentionCard(false)}</div>
     <div class="dcol">${fleetNowCard()}</div></div></div>`;
 }

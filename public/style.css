@@ -2342,3 +2342,13 @@ body:has(#env-bar) .dm-tools{top:calc(86px + var(--sat))}
 .ho-pal-act{display:flex;gap:8px}
 .ho-pal .small b{display:block;margin-top:6px}
 .pal-tbl tr.pal-gap td{padding:2px;border:0}
+/* magazyn części */
+.pt-models{display:flex;flex-wrap:wrap;gap:6px 14px}
+.pt-models .chk{display:flex;align-items:center;gap:6px;font-size:14px}
+.pt-use{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
+.pt-use input{width:84px;font-size:16px}
+.pt-use .sub{display:block}
+.parts-tbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.parts-tbl .linkish{background:none;border:0;padding:0;color:var(--ink);cursor:pointer;text-align:left}
+.parts-tbl tr.part-hist td{background:var(--surface-2,#f6f7f9)}
+.parts-tbl tr.part-hist .mini{gap:10px;align-items:center}

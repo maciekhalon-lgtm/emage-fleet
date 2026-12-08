@@ -30,7 +30,8 @@ function openMechReport(kind, refId){
     if (kind==='termin' && isKmDl(ref) && !kmV){ w.textContent = 'Wpisz przebieg przy wymianie – od niego liczy się kolejny termin.'; w.hidden = false; $('#mr-km').focus(); return; }
     const btn = $('#dlg-save'); btn.disabled = true;
     try {
-      await db.collection('mechReports').doc().set({kind, refId, vehicleId: vid, title: String(title || '').slice(0, 200), doneDate: date, km: kmV, note: note || null, status: 'czeka'});
+      const used = typeof partsReadUsed==='function' ? partsReadUsed() : [];
+      await db.collection('mechReports').doc().set({kind, refId, vehicleId: vid, title: String(title || '').slice(0, 200), doneDate: date, km: kmV, note: note || null, status: 'czeka', ...(used.length ? {parts: used} : {})});
       closeForm(); toast('Wysłano do potwierdzenia przez kierownika floty');
     } catch(err){ handleWriteErr(err); } finally { btn.disabled = false; }
   }};
@@ -39,6 +40,7 @@ function openMechReport(kind, refId){
     <div class="field"><label for="mr-date">Kiedy wykonano *</label><input id="mr-date" type="date" value="${today()}" max="${today()}"></div>
     <div class="field"><label for="mr-km">Przebieg (km)${kind==='termin' && isKmDl(ref) ? ' *' : ''}</label><input id="mr-km" type="number" inputmode="numeric" value="${esc(mechKm(vid))}"></div>
     <div class="field full"><label for="mr-note">Co zrobiono</label><textarea id="mr-note" placeholder="np. olej 5W30 + filtr oleju i powietrza"></textarea></div>
+    ${typeof partsPicker==='function' ? partsPicker(vid) : ''}
     <p class="muted small field full">Termin przestawi się (a usterka zamknie), gdy kierownik floty potwierdzi.</p>
     <div class="warnline" id="dlg-warn" hidden></div>`;
   $('#dlg-save').textContent = 'Wyślij do potwierdzenia'; $('#dlg-del').hidden = true; $('#scrim').hidden = false;
@@ -50,7 +52,7 @@ function mechPanel(kind){
   const xs = mechPendingAll().filter(r => !kind || r.kind===kind); if (!xs.length) return '';
   return `<div class="panel mech-panel"><div class="sec-head"><h3>Do potwierdzenia od mechanika</h3><span class="count bad">${xs.length}</span></div>
     ${xs.map(r => `<div class="mini mech-row">${vPlate(r.vehicleId)}<span><b>${esc(r.title || (r.kind==='termin' ? 'Termin' : 'Usterka'))}</b>
-      <span class="sub">${r.kind==='termin' ? 'wykonane' : 'naprawione'} ${fdate(r.doneDate)}${r.km ? ' · ' + km(r.km) : ''} · ${esc(r.createdBy ? pName(r.createdBy) : 'mechanik')}${r.note ? ' · ' + esc(r.note) : ''}</span></span>
+      <span class="sub">${r.kind==='termin' ? 'wykonane' : 'naprawione'} ${fdate(r.doneDate)}${r.km ? ' · ' + km(r.km) : ''} · ${esc(r.createdBy ? pName(r.createdBy) : 'mechanik')}${r.note ? ' · ' + esc(r.note) : ''}${r.parts && r.parts.length && typeof partsUsedTxt==='function' ? `<br>Części: <b>${esc(partsUsedTxt(r.parts))}</b> – zejdą ze stanu po potwierdzeniu` : ''}</span></span>
       <span class="mech-act"><button type="button" class="small ghost" data-mech-no="${esc(r.id)}">Odrzuć</button><button type="button" class="small primary" data-mech-ok="${esc(r.id)}">${ic('check')}Potwierdź</button></span></div>`).join('')}</div>`;
 }
 /* mechanik: jego ostatnie zgłoszenia i decyzje */
@@ -65,6 +67,7 @@ function mechMine(){
 
 async function mechDecide(id, ok, note){
   await db.collection('mechReports').doc(id).update({status: ok ? 'zatwierdzone' : 'odrzucone', decidedBy: myId, decidedAt: new Date().toISOString(), decisionNote: note || null});
+  if (ok && typeof partsOn==='function' && partsOn()){ await refresh('partMoves'); await refresh('parts'); }   // zużycie części dopisuje baza (migracja 084)
 }
 async function mechApprove(id){
   const r = byId('mechReports', id); if (!r) return;

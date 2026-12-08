@@ -7,7 +7,7 @@ const GROUPS = {
   rezerwacje: [['przydzial','Grafik', () => !serviceOnly()], ['trasy','Trasy', () => !!P().manage]],
   planer:     [['mapa-tras','Planer tras', () => typeof mtOn==='function' && mtOn()]],
   listy:      [['listy','Listy przewozowe', () => !!P().manage], ['zwroty','Zwroty', () => !!P().manage && optOn('returns')], ['palety','Palety', () => !!P().manage && optOn('palletMoves')]],
-  serwis:     [['usterki','Zgłoszenia', () => true], ['serwis-terminy','Terminy', () => typeof cdOn==='function' && cdOn()], ['zlecenia','Zlecenia', () => typeof woOn==='function' && woOn()], ['ksiazka','Historia napraw', () => !!P().service], ['plan','Plan serwisu', () => planOn() && !(typeof woOn==='function' && woOn())], ['opony','Opony', () => tiresOn()]],
+  serwis:     [['usterki','Zgłoszenia', () => true], ['serwis-terminy','Terminy', () => typeof cdOn==='function' && cdOn()], ['zlecenia','Zlecenia', () => typeof woOn==='function' && woOn()], ['ksiazka','Historia napraw', () => !!P().service], ['plan','Plan serwisu', () => planOn() && !(typeof woOn==='function' && woOn())], ['opony','Opony', () => tiresOn()], ['magazyn','Magazyn części', () => typeof partsCanSee==='function' && partsCanSee() && partsOn()]],
   paliwo:     [['karty','Karty', () => !!P().manage], ['spalanie','Spalanie', () => !!P().manage], ['poza','Poza transportem', () => !!P().manage]],
   koszty:     [['koszty','Podsumowanie', () => !!(P().manage || P().reports)], ['rozliczenie','Według aut', () => !!P().manage], ['wydatki','Wydatki', () => true], ['umowy','Leasing i umowy', () => contractsOn()]],
   ludzie:     [['kierowcy','Kierowcy', () => !serviceOnly()], ['karta-pracy','Karta pracy', () => !!P().manage && optOn('workEvents')], ['uzytkownicy','Użytkownicy', () => !!P().manage]],
@@ -20,7 +20,7 @@ const INNER = {
 };
 const innerParent = t => Object.keys(INNER).find(p => INNER[p].some(([k]) => k===t && k!==p)) || '';
 const groupOf = t => { t = innerParent(t) || t; return Object.keys(GROUPS).find(g => GROUPS[g].some(([k]) => k===t)) || ''; };
-const MECH_TABS = ['serwis-terminy', 'usterki'];
+const MECH_TABS = ['serwis-terminy', 'usterki', 'magazyn'];
 const tabAllowed = t => { if (P().mechanic) return MECH_TABS.includes(t); const par = innerParent(t); if (par){ const e = INNER[par].find(([k]) => k===t); if (!e[2]()) return false; t = par; }
   const g = groupOf(t); if (!g) return true; const e = GROUPS[g].find(([k]) => k===t); return !!(e && e[2]()); };
 function innerTabs(){
