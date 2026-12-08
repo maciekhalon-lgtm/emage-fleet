@@ -68,6 +68,7 @@ function openHandover(id, kind, vehicleId){
       <div class="seg ho-fb"><button type="button" data-ho-fuel="100">${ic('fuel')} Pełny</button><button type="button" data-ho-fuel="0">Niepełny</button></div>
       <input type="hidden" id="ho-fuel" value="">
       <span class="muted small">${kind==='pickup' ? 'Pełny bak to początek liczenia spalania. Zaznacz uczciwie – sprawdzamy to z tankowaniami.' : 'Możesz zdać auto z niepełnym bakiem i zatankować później – spalanie podzielimy według przejechanych km.'}</span></div>`}
+    ${kind==='return' && typeof palField==='function' ? palField(b) : ''}
     ${check}
     <div class="field full"><label for="ho-note">${kind==='pickup' ? 'Inne uwagi o stanie auta' : 'Uwagi po dniu pracy'}</label><textarea id="ho-note" placeholder="${kind==='pickup'?'np. rysa na tylnym zderzaku – już była':'np. kontrolka oleju, stuki z zawieszenia'}"></textarea></div>
     ${kind==='return' ? `<div class="field full"><label class="check"><input id="ho-issue" type="checkbox"> Zgłoś usterkę na podstawie uwag</label>
@@ -157,6 +158,8 @@ async function saveHandover({id, kind, vehicleId, minKm, items}){
     closeForm(); render(); return toast('Brak zasięgu – zdanie auta zapisze się samo po odzyskaniu sieci');
   }
   const note = $('#ho-note').value.trim();
+  const pal = kind==='return' && typeof palRead==='function' ? palRead() : null;
+  if (pal && pal.err){ $(pal.focus).focus(); return warn(pal.err); }
   if (kind==='return' && $('#ho-issue')?.checked && !note){ $('#ho-note').focus(); return warn('Opisz usterkę w polu „Uwagi po dniu pracy”.'); }
   const btn = $('#dlg-save'); btn.disabled = true;
   try {
@@ -174,6 +177,7 @@ async function saveHandover({id, kind, vehicleId, minKm, items}){
     } else {
       await db.collection('bookings').doc(bid).update(kind==='pickup' ? {pickup: rec, coDriverId: coDriverId || null, ...($('#ho-route') ? {routeId: routeId || null} : {})} : {returned: rec});
     }
+    if (kind==='return' && pal) await palSaveReturn(pal, bid, vehicleId);
     const issues = [];
     if (kind==='pickup') checklist.filter(x => !x.ok).forEach(x => issues.push({title: `${x.item}: ${x.note}`.slice(0, 120), description: 'Zgłoszone z checklisty przy przejęciu auta.', severity: 'istotna', photos}));
     if (kind==='return' && $('#ho-issue')?.checked) issues.push({title: note.slice(0, 120), description: note, severity: $('#ho-sev').value, photos});

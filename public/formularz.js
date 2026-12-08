@@ -122,6 +122,7 @@ const FORMS = {
     {k:'km',l:'Km do faktury za kurs (stałe)',t:'number',step:'0.1',ph:'np. 640',hint:'tyle km fakturujesz za jeden kurs tej trasy'},
     {k:'tacho',l:'Wymaga tachografu (tylko informacja)',t:'check'},
     {k:'loading',l:'Trasa załadunkowa',t:'check'},
+    {k:'pallets',l:'Palety – kierowca wpisuje przy zdaniu auta, ile przywiózł',t:'check'},
     {k:'active',l:'Aktywna (można ją przypisywać)',t:'check'},
     {k:'note',l:'Notatka',t:'textarea',full:1},
   ]},
