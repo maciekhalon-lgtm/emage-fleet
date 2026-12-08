@@ -155,7 +155,7 @@ function viewWorkOrders(){
       ${o.note ? `<p class="muted small sec-empty">${esc(o.note)}</p>` : ''}
       <div class="wo-sum">${Object.entries(byV).map(([vid, ys]) => `<div>${vPlate(vid)}<ul>${ys.map(x => `<li class="${x.status}">${x.status==='zrobione' ? '✓ ' : x.status==='niezrobione' ? '✗ ' : ''}<b>${esc(x.title)}</b>${woItemInfo(x).map(t => `<span class="sub pre">${esc(t)}</span>`).join('')}</li>`).join('')}</ul></div>`).join('')}</div>
       <div class="wo-act"><button class="small" data-wo-print="${esc(o.id)}">${ic('clip')}Drukuj / PDF</button>
-        ${open && canWrite ? `<button class="small primary" data-wo-finish="${esc(o.id)}">${ic('check')}Zakończ naprawę</button><button class="small ghost" data-wo-cancel="${esc(o.id)}">Anuluj zlecenie</button>` : ''}</div></div>`; };
+        ${open && canWrite ? `<button class="small" data-wo-edit="${esc(o.id)}">Edytuj zlecenie</button><button class="small primary" data-wo-finish="${esc(o.id)}">${ic('check')}Zakończ naprawę</button><button class="small ghost" data-wo-cancel="${esc(o.id)}">Anuluj zlecenie</button>` : ''}</div></div>`; };
   const open = S.workOrders.filter(o => o.status==='otwarte').sort((a, b) => a.date.localeCompare(b.date));
   const closed = S.workOrders.filter(o => o.status!=='otwarte').sort((a, b) => (b.closedAt || b.createdAt || '').localeCompare(a.closedAt || a.createdAt || '')).slice(0, 30);
   const ws = S.workshops.slice().sort((a, b) => a.name.localeCompare(b.name, 'pl'));
@@ -318,3 +318,51 @@ document.addEventListener('click', e => {
   if (t.dataset.woCancel) return woCancel(t.dataset.woCancel);
   if (t.dataset.woVeh) return woForVehicle(t.dataset.woVeh);
 });
+
+/* ---------- edycja otwartego zlecenia: warsztat, data, uwagi, usuwanie i dopisywanie pozycji ---------- */
+function openWoEdit(id){
+  const o = byId('workOrders', id); if (!o || o.status!=='otwarte') return;
+  const items = S.woItems.filter(x => x.orderId===id), ws = S.workshops.slice().sort((a, b) => a.name.localeCompare(b.name, 'pl'));
+  const vids = [...new Set(items.map(x => x.vehicleId))];
+  const todo = woTodo(), tByV = {}; todo.forEach(x => (tByV[x.vid] = tByV[x.vid] || []).push(x));
+  const otherV = Object.keys(tByV).filter(v => !vids.includes(v)).sort((a, b) => ((byId('vehicles', a) || {}).plate || '').localeCompare((byId('vehicles', b) || {}).plate || ''));
+  const wsSel = ws.find(w => w.id===o.workshopId);
+  editing = {col: 'wo-edit', base: {}, special: async () => {
+    const w = $('#dlg-warn'), warn = t => { w.textContent = t; w.hidden = false; };
+    const wsId = $('#woe-ws').value, wsObj = byId('workshops', wsId), wsName = wsObj ? wsObj.name : $('#woe-ws-txt').value.trim(), date = $('#woe-date').value, note = $('#woe-note').value.trim();
+    if (!wsName) return warn('Wybierz albo wpisz warsztat.'); if (!date) return warn('Podaj datę oddania auta.');
+    const del = [...document.querySelectorAll('[data-woe-del]:checked')].map(c => c.dataset.woeDel);
+    const addKeys = [...document.querySelectorAll('[data-woe-add]:checked')].map(c => c.dataset.woeAdd);
+    const adds = todo.filter(x => addKeys.includes(x.key)).map(x => ({order_id: id, vehicle_id: x.vid, issue_id: x.issue ? x.issue.id : null, deadline_id: x.deadline ? x.deadline.id : null, kind: x.kind, title: String(x.title).slice(0, 200), status: 'zlecone'}));
+    [...new Set([...vids, ...adds.map(a => a.vehicle_id)])].forEach(vid => woExtrasOf('we', vid).forEach(e => adds.push({order_id: id, vehicle_id: vid, issue_id: null, deadline_id: null, kind: e.kind, title: e.title, status: 'zlecone'})));
+    if (items.length - del.length + adds.length <= 0) return warn('Na zleceniu nie zostałaby żadna pozycja – zamiast tego anuluj zlecenie.');
+    const btn = $('#dlg-save'); btn.disabled = true;
+    try {
+      const r1 = await sb.from('work_orders').update({workshop_id: wsObj ? wsObj.id : null, workshop: wsName, date, note: note || null}).eq('id', id); if (r1.error) throw dbErr(r1.error);
+      if (del.length){ const r2 = await sb.from('work_order_items').delete().in('id', del); if (r2.error) throw dbErr(r2.error); }
+      if (adds.length){ const r3 = await sb.from('work_order_items').insert(adds); if (r3.error) throw dbErr(r3.error); }
+      addKeys.forEach(k => woPicked.delete(k));
+      await Promise.all(['workOrders', 'woItems', 'issues'].map(c => refresh(c)));
+      closeForm(); toast(`Zapisano zmiany w zleceniu${del.length ? ` · usunięto ${del.length}` : ''}${adds.length ? ` · dodano ${adds.length}` : ''}`);
+      if (del.length || adds.length) setTimeout(() => printWorkOrders(id), 200);   // pozycje się zmieniły – od razu aktualny wydruk dla warsztatu
+    } catch(err){ handleWriteErr(err); } finally { btn.disabled = false; }
+  }};
+  const itemRow = x => `<li><label class="check small"><input type="checkbox" data-woe-del="${esc(x.id)}"> <span>usuń</span></label> <b>${esc(x.title)}</b>${woItemInfo(x).slice(0, 1).map(t => `<span class="sub pre">${esc(t)}</span>`).join('')}</li>`;
+  const todoRow = x => `<li><label class="check small"><input type="checkbox" data-woe-add="${esc(x.key)}"> <b>${esc(x.title)}</b></label><span class="sub">${x.sub || ''}</span></li>`;
+  $('#dialog').classList.add('dlg-wide');
+  $('#dlg-title').textContent = `Edytuj zlecenie ${o.no || ''}`.trim();
+  $('#dlg-body').innerHTML = `<div class="field"><label for="woe-ws">Warsztat *</label><select id="woe-ws"><option value="" ${wsSel ? '' : 'selected'}>inny – wpisz poniżej</option>${ws.map(w => `<option value="${esc(w.id)}" ${wsSel && w.id===wsSel.id ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select>
+      <input id="woe-ws-txt" placeholder="nazwa warsztatu" value="${wsSel ? '' : esc(o.workshop || '')}" style="margin-top:6px" ${wsSel ? 'hidden' : ''}></div>
+    <div class="field"><label for="woe-date">Data oddania auta *</label><input id="woe-date" type="date" value="${esc(o.date || today())}"></div>
+    <div class="field full"><label for="woe-note">Uwagi do warsztatu</label><textarea id="woe-note">${esc(o.note || '')}</textarea></div>
+    <div class="field full"><span class="label">Pozycje na zleceniu – zaznacz „usuń”, żeby zdjąć (usterka wróci do Zgłoszeń)</span>
+      <div class="wo-sum">${vids.map(vid => `<div>${vPlate(vid)}<ul>${items.filter(x => x.vehicleId===vid).map(itemRow).join('')}
+        ${(tByV[vid] || []).map(todoRow).join('')}</ul>${woExtrasHtml('we', vid, items.filter(x => x.vehicleId===vid).map(x => x.title))}</div>`).join('')}</div></div>
+    ${otherV.length ? `<details class="field full"><summary class="small"><b>Dodaj pozycje innych aut</b> (${otherV.length} ${isPlural(otherV.length, 'auto', 'auta', 'aut')} ma otwarte zgłoszenia lub terminy)</summary>
+      <div class="wo-sum">${otherV.map(vid => `<div>${vPlate(vid)}<ul>${tByV[vid].map(todoRow).join('')}</ul></div>`).join('')}</div></details>` : ''}
+    <p class="muted small field full">Gdy zmienisz pozycje, po zapisaniu otworzy się nowy wydruk dla warsztatu.</p>
+    <div class="warnline" id="dlg-warn" hidden></div>`;
+  $('#woe-ws').addEventListener('change', e => { $('#woe-ws-txt').hidden = !!e.target.value; });
+  $('#dlg-save').textContent = 'Zapisz zmiany'; $('#dlg-del').hidden = true; $('#scrim').hidden = false;
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-wo-edit]'); if (!b || b.closest('#dialog')) return; e.preventDefault(); openWoEdit(b.dataset.woEdit); });
