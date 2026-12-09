@@ -89,11 +89,11 @@ function trPlanVehicle(r){
   const b = r && r.routeId ? S.bookings.find(x => x.routeId===r.routeId && x.pickup && !x.returned) || S.bookings.find(x => x.routeId===r.routeId && x.from<=today() && x.to>=today()) : null;
   return b ? b.vehicleId : '';
 }
-function openTrPlan(pid){
+function openTrPlan(pid, vidPre){
   const r = byId('routePlans', pid); if (!r) return;
   const runs = trPlanRuns(pid), st = mtStops(r).filter(s => !s.off).map(s => ({s, c: mtClient(s.clientId)}));
   const ok = st.filter(x => x.c && x.c.lat && x.c.lng), miss = st.filter(x => !(x.c && x.c.lat && x.c.lng));
-  const vs = S.vehicles.filter(v => v.status!=='wycofany').sort((a, b) => a.plate.localeCompare(b.plate)), defV = trPlanVehicle(r);
+  const vs = S.vehicles.filter(v => v.status!=='wycofany').sort((a, b) => a.plate.localeCompare(b.plate)), defV = vidPre || trPlanVehicle(r) || (((S.transportOrders || []).find(o => o.planId===pid) || {}).vehicleId) || '';
   const stopMin = Number(((r.calc || {}).stopMin)) || 30;
   const runHtml = xs => `<div class="tr-run"><div class="mt-row"><b>${plate((byId('vehicles', xs[0].vehicleId) || {}).plate || '?')}</b><span class="muted small">${fdate(xs[0].validFrom)} · postój ${xs[0].stopMin} min</span>
       <button type="button" class="small" data-tr-copyall="${esc(xs[0].runId)}">${ic('copy')}Kopiuj wszystkie</button><button type="button" class="small ghost danger" data-tr-runoff="${esc(xs[0].runId)}">Wyłącz linki</button></div>

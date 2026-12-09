@@ -225,7 +225,7 @@ document.addEventListener('click', e => {
   if (d.ztTerms!=null && ztEdit){ ztEdit.terms = ZT_TERMS; render(); return; }
   if (d.ztPlan) return ztMakePlan(d.ztPlan);
   if (d.ztPlanOpen){ if (typeof mtActive!=='undefined'){ mtActive = d.ztPlanOpen; mtTab = 'routes'; } location.hash = 'mapa-tras'; return; }
-  if (d.ztTrack){ if (typeof openTrPlan==='function') openTrPlan(d.ztTrack); return; }
+  if (d.ztTrack){ if (typeof openTrPlan==='function') openTrPlan(d.ztTrack, (S.transportOrders.find(o => o.planId===d.ztTrack) || {}).vehicleId); return; }
   if (d.ztWb) return ztMakeWaybill(d.ztWb);
   if (d.ztWbOpen){ wbView = d.ztWbOpen; wbEdit = null; location.hash = 'listy'; render(); }
 });
