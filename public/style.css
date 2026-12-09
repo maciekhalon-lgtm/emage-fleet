@@ -2370,3 +2370,34 @@ body:has(#env-bar) .dm-tools{top:calc(86px + var(--sat))}
 .tr-run .tr-stops li{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center}
 .tr-acts{display:flex;gap:6px;flex-wrap:wrap}
 .tr-acts a.small{display:inline-flex;align-items:center;padding:5px 9px;border:1px solid var(--line-2);border-radius:var(--r-sm);color:var(--ink);text-decoration:none;font-size:13px}
+/* zlecenia transportowe */
+.zt-form h3{margin:0 0 10px}
+.zt-form .seg{margin-bottom:12px}
+.zt-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:8px}
+.zt-form .field{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.zt-form .field input,.zt-form .field select,.zt-form .field textarea{font-size:16px;color:var(--ink)}
+.zt-stop{border:1px solid var(--line-2);border-radius:10px;padding:10px;margin-bottom:10px;display:flex;flex-direction:column;gap:6px}
+.zt-stop-h{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.zt-stop-h select,.zt-stop-h input{font-size:15px}
+.zt-stop-b{margin-left:auto;display:flex;gap:4px}
+.zt-stop-a{display:grid;grid-template-columns:1fr 2fr;gap:6px}
+@media (max-width:640px){.zt-stop-a{grid-template-columns:1fr}}
+.zt-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.zt-acts label{display:flex;gap:6px;align-items:center;margin-right:8px}
+.zt-tbl td.num{white-space:nowrap}
+.zt-doc{font-size:12.5px;line-height:1.4;color:#111;background:#fff;padding:6mm;min-width:0}
+.zt-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border-bottom:2px solid #111;padding-bottom:4mm;margin-bottom:5mm}
+.zt-top h1{font-size:18px;margin:0;letter-spacing:.3px}
+.zt-no{text-align:right}
+.zt-sides{display:grid;grid-template-columns:1fr 1fr;gap:5mm;margin-bottom:5mm}
+.zt-sides > div,.zt-box{border:1px solid #999;padding:3mm}
+.zt-lbl{display:block;font-size:10px;text-transform:none;color:#555;font-weight:700;margin-bottom:1mm}
+.zt-pts{width:100%;border-collapse:collapse;margin-bottom:5mm}
+.zt-pts th,.zt-pts td{border:1px solid #999;padding:2mm;text-align:left;vertical-align:top}
+.zt-pts th{background:#f0f0f0;font-size:11px}
+.zt-grid{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid #999;margin-bottom:5mm}
+.zt-grid > div{padding:2.5mm;border-right:1px solid #ddd;border-bottom:1px solid #ddd}
+.zt-box{margin-bottom:4mm}
+.zt-terms{font-size:11px}
+.zt-sign{display:grid;grid-template-columns:1fr 1fr;gap:10mm;margin-top:14mm}
+.zt-sign div{border-top:1px solid #111;padding-top:2mm;text-align:center;font-size:11px}

@@ -2,7 +2,7 @@
 'use strict';
 /* ---------- routing ---------- */
 const DRIVER_VIEWS = ['moje','wybierz','moje-dane','moj-grafik','moja-historia','moja-mapa','moja-karta','moje-zwroty'];
-const TABS = ['moje','wybierz','moje-dane','moj-grafik','moja-historia','moja-mapa','moja-karta','moje-zwroty','zwroty','palety','magazyn','karta-pracy','pulpit','pojazdy','trasy','terminy','usterki','ksiazka','przydzial','mapa-tras','koszty','wydatki','karty','oplaty','opony','wyposazenie','umowy','plan','zlecenia','listy','poza','serwis-terminy','ranking','ranking-kierowcy','spalanie','liczniki','raporty','rozliczenie','historia','kierowcy','uzytkownicy','ustawienia'];
+const TABS = ['moje','wybierz','moje-dane','moj-grafik','moja-historia','moja-mapa','moja-karta','moje-zwroty','zwroty','palety','magazyn','zlecenia-tr','karta-pracy','pulpit','pojazdy','trasy','terminy','usterki','ksiazka','przydzial','mapa-tras','koszty','wydatki','karty','oplaty','opony','wyposazenie','umowy','plan','zlecenia','listy','poza','serwis-terminy','ranking','ranking-kierowcy','spalanie','liczniki','raporty','rozliczenie','historia','kierowcy','uzytkownicy','ustawienia'];
 const homeTab = () => P().mycar ? 'moje' : 'pulpit';
 let pendingCard = null;
 let tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'pulpit', q = '', costMonth = today().slice(0,7), dlFilter = 'urgent';
@@ -76,6 +76,7 @@ function render(){
   else if (tab==='zwroty') html = viewReturns();
   else if (tab==='palety') html = viewPallets();
   else if (tab==='magazyn') html = viewParts();
+  else if (tab==='zlecenia-tr') html = viewTransportOrders();
   else if (tab==='karta-pracy') html = viewWorkCard(false);
   else if (tab==='moje') html = viewMyCar();
   else if (tab==='pulpit') html = viewDashboard();

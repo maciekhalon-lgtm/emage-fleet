@@ -6,7 +6,7 @@
 const GROUPS = {
   rezerwacje: [['przydzial','Grafik', () => !serviceOnly()], ['trasy','Trasy', () => !!P().manage]],
   planer:     [['mapa-tras','Planer tras', () => typeof mtOn==='function' && mtOn()]],
-  listy:      [['listy','Listy przewozowe', () => !!P().manage], ['zwroty','Zwroty', () => !!P().manage && optOn('returns')], ['palety','Palety', () => !!P().manage && optOn('palletMoves')]],
+  listy:      [['listy','Listy przewozowe', () => !!P().manage], ['zwroty','Zwroty', () => !!P().manage && optOn('returns')], ['palety','Palety', () => !!P().manage && optOn('palletMoves')], ['zlecenia-tr','Zlecenia transportowe', () => !!P().manage && optOn('transportOrders')]],
   serwis:     [['usterki','Zgłoszenia', () => true], ['serwis-terminy','Terminy', () => typeof cdOn==='function' && cdOn()], ['zlecenia','Zlecenia', () => typeof woOn==='function' && woOn()], ['ksiazka','Historia napraw', () => !!P().service], ['plan','Plan serwisu', () => planOn() && !(typeof woOn==='function' && woOn())], ['opony','Opony', () => tiresOn()], ['magazyn','Magazyn części', () => typeof partsCanSee==='function' && partsCanSee() && partsOn()]],
   paliwo:     [['karty','Karty', () => !!P().manage], ['spalanie','Spalanie', () => !!P().manage], ['poza','Poza transportem', () => !!P().manage]],
   koszty:     [['koszty','Podsumowanie', () => !!(P().manage || P().reports)], ['rozliczenie','Według aut', () => !!P().manage], ['wydatki','Wydatki', () => true], ['umowy','Leasing i umowy', () => contractsOn()]],

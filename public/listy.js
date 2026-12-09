@@ -284,7 +284,8 @@ async function wbSave(andPrint){
     await ref.set({date: d.date || today(), sender, senderWh: String(d.senderWh || '').trim(), recipientId: recId, rName: d.rName.trim(), rAddress: d.rAddress || '', rRegon: d.rRegon || '', rNip: d.rNip || '', whName: d.whName || '', whAddress: d.whAddress || '',
       items, pallets: wbTot(items).paleta, weightKg: d.weightKg==='' || d.weightKg==null ? null : Number(d.weightKg), vehicleId: d.vehicleId || null, plate: v ? v.plate : '', departDate: d.departDate || null,
       note: d.note || '', status: d.status || 'wystawiony', ...(d.id ? {} : {printedAt: null, printedBy: null})});
-    if (!d.id && typeof zwAfterWbSave==='function') await zwAfterWbSave(ref.id);   // zwroty zaznaczone w „Zwroty”
+    if (!d.id && typeof zwAfterWbSave==='function') await zwAfterWbSave(ref.id);
+    if (!d.id && d.ztOrder){ try { await db.collection('transportOrders').doc(d.ztOrder).update({waybillId: ref.id}); } catch(_){} }   // list ze zlecenia transportowego   // zwroty zaznaczone w „Zwroty”
     const saved = byId('waybills', ref.id);
     toast(d.id ? 'Zapisano zmiany listu' : `Wystawiono list ${saved ? wbNo(saved) : ''}`);
     wbEdit = null; wbView = ref.id; render(); scrollTo(0, 0);
