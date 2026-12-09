@@ -1084,6 +1084,7 @@ async function trackInfo(sb: any, key: (k: string) => string, token: string){
   const out = (x: Row) => ({ok: true, ...base, pos: x.last_lat != null ? {lat: Number(x.last_lat), lng: Number(x.last_lng), at: x.last_at, driving: !!x.last_driving} : null,
     etaMin: x.eta_min, distKm: x.dist_km != null ? Number(x.dist_km) : null, arrivedAt: x.arrived_at});
   if (l.last_at && Date.now() - Date.parse(l.last_at) < 90000) return out(l);
+  if (l.run_id) return await trackRun(sb, key, l, base, out);
   const cn = await workConn(sb, key, true); if (!cn) return {ok: false, ...base, msg: 'Brak połączenia z GPS.'};
   const dev = cn.devOf.get(l.vehicle_id); if (!dev) return {ok: false, ...base, msg: 'To auto nie ma lokalizatora GPS.'};
   const st: Row[] = await cn.rpc(cn.host, 'Get', {typeName: 'DeviceStatusInfo', credentials: cn.cred, search: {deviceSearch: {id: dev}}, resultsLimit: 1});
@@ -1105,4 +1106,53 @@ async function trackInfo(sb: any, key: (k: string) => string, token: string){
   }
   await sb.from('track_links').update(up).eq('id', l.id);
   return out({...l, ...up});
+}
+
+/* Kurs z Planera (run_id): wszystkie przystanki liczone naraz – jedno logowanie do GPS na cały kurs.
+   Odwiedzone przystanki = auto było ≤ 350 m od klienta od startu kursu (dzisiejsze punkty GPS).
+   Przyjazd do klienta = trasa drogowa od auta przez nieodwiedzone przystanki przed nim + postój na każdym. */
+async function trackRun(sb: any, key: (k: string) => string, l: Row, base: Row, out: (x: Row) => Row){
+  const {data: all} = await sb.from('track_links').select('*').eq('run_id', l.run_id).eq('revoked', false).order('stop_seq');
+  const stops: Row[] = (all || []).filter((x: Row) => x.dest_lat != null && x.dest_lng != null);
+  const cn = await workConn(sb, key, true); if (!cn) return {ok: false, ...base, msg: 'Brak połączenia z GPS.'};
+  const dev = cn.devOf.get(l.vehicle_id); if (!dev) return {ok: false, ...base, msg: 'To auto nie ma lokalizatora GPS.'};
+  const now = Date.now(), from = l.run_start ? Date.parse(l.run_start) : Date.parse(l.valid_from + 'T00:00:00+01:00');
+  const res: Row[][] = await cn.rpc(cn.host, 'ExecuteMultiCall', {credentials: cn.cred, calls: [
+    {method: 'Get', params: {typeName: 'DeviceStatusInfo', search: {deviceSearch: {id: dev}}, resultsLimit: 1}},
+    {method: 'Get', params: {typeName: 'LogRecord', resultsLimit: 50000, search: {deviceSearch: {id: dev}, fromDate: new Date(Math.min(from, now - 60000)).toISOString(), toDate: new Date(now).toISOString()}}}]});
+  const s0 = (res[0] || [])[0]; if (!s0 || !s0.latitude) return {ok: false, ...base, msg: 'Brak aktualnej pozycji auta.'};
+  const pos = {lat: Number(s0.latitude), lng: Number(s0.longitude)};
+  const pts = (res[1] || []).filter((p: Row) => p.latitude && p.longitude).map((p: Row) => ({t: Date.parse(p.dateTime), lat: Number(p.latitude), lng: Number(p.longitude)}));
+  // odwiedzone przystanki (pierwsze zbliżenie ≤ 350 m) – zapamiętane raz na zawsze
+  const visited = new Map<string, string>();
+  for (const x of stops){
+    if (x.arrived_at){ visited.set(x.id, x.arrived_at); continue; }
+    const d = {lat: Number(x.dest_lat), lng: Number(x.dest_lng)};
+    const hit = pts.find(p => haversineKm(p, d) <= 0.35) || (haversineKm(pos, d) <= 0.35 ? {t: now} : null);
+    if (hit) visited.set(x.id, new Date(hit.t).toISOString());
+  }
+  const rest = stops.filter(x => !visited.has(x.id));
+  const eta = new Map<string, {min: number; km: number}>();
+  if (rest.length){
+    const coords = [pos, ...rest.map(x => ({lat: Number(x.dest_lat), lng: Number(x.dest_lng)}))];
+    let legs: {s: number; m: number}[] = [];
+    try {
+      const r = await fetch(`https://routing.openstreetmap.de/routed-car/route/v1/driving/${coords.map(c => c.lng + ',' + c.lat).join(';')}?overview=false`, {signal: AbortSignal.timeout(8000)});
+      const j = await r.json(); const rt = j && j.routes && j.routes[0];
+      if (rt && rt.legs && rt.legs.length === rest.length) legs = rt.legs.map((g: Row) => ({s: g.duration * 1.1, m: g.distance}));
+    } catch (_) { /* niżej szacunek w linii prostej */ }
+    if (!legs.length) legs = rest.map((x, i) => { const km = haversineKm(coords[i], coords[i + 1]) * 1.25; return {s: km / 65 * 3600, m: km * 1000}; });
+    let t = 0, m = 0;
+    rest.forEach((x, i) => { t += legs[i].s; m += legs[i].m; eta.set(x.id, {min: Math.round(t / 60), km: Math.round(m / 100) / 10}); t += (Number(x.stop_min) || 0) * 60; });
+  }
+  const at = new Date().toISOString(); let mine: Row = l;
+  for (const x of all || []){
+    const up: Row = {last_lat: pos.lat, last_lng: pos.lng, last_at: at, last_driving: !!s0.isDriving, eta_min: null, dist_km: null};
+    if (visited.has(x.id)){ up.eta_min = 0; up.dist_km = 0; if (!x.arrived_at) up.arrived_at = visited.get(x.id); }
+    else if (eta.has(x.id)){ up.eta_min = eta.get(x.id)!.min; up.dist_km = eta.get(x.id)!.km; }
+    await sb.from('track_links').update(up).eq('id', x.id);
+    if (x.id === l.id) mine = {...x, ...up};
+  }
+  const before = rest.filter(x => Number(x.stop_seq) < Number(l.stop_seq)).length;
+  return {...out(mine), stopsBefore: before};
 }

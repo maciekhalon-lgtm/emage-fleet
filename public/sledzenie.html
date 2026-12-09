@@ -66,7 +66,7 @@ async function draw(d){
   box.className = 'card';
   box.innerHTML = `${dest ? `<p class="dest">Dostawa do<b>${esc(dest.name || dest.address)}</b>${dest.name && dest.address ? esc(dest.address) : ''}</p>` : ''}
     ${arrived ? `<div class="eta" style="font-size:30px">${main}</div>` : d.etaMin != null ? `<p class="sub" style="margin:14px 0 0">Przewidywany przyjazd</p><div class="eta" style="margin-top:2px">${main}</div>` : `<div class="eta" style="font-size:30px">${main}</div>`}
-    ${d.distKm != null && !arrived ? `<div class="sub">${String(d.distKm).replace('.', ',')} km do celu</div>` : ''}${pill}`;
+    ${d.distKm != null && !arrived ? `<div class="sub">${String(d.distKm).replace('.', ',')} km do celu${d.stopsBefore ? ` · przed Tobą ${d.stopsBefore === 1 ? '1 inny przystanek' : d.stopsBefore + (d.stopsBefore < 5 ? ' inne przystanki' : ' innych przystanków')}` : ''}</div>` : ''}${pill}`;
   foot.textContent = pos && pos.at ? `Pozycja z GPS z ${hm(new Date(pos.at))} · odświeża się co minutę` : '';
   if (!pos) return;
   try { await loadLeaflet(); } catch(_){ return; }

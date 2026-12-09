@@ -79,3 +79,58 @@ document.addEventListener('click', async e => {
     try { await db.collection('trackLinks').doc(off.dataset.trOff).update({revoked: true}); toast('Link wyłączony – klient już nic nie zobaczy'); } catch(err){ handleWriteErr(err); } return; }
   const sel = e.target.closest('[data-tr-sel]'); if (sel) sel.select();
 });
+
+/* ---------- kurs z Planera tras: linki dla klientów z odliczaniem przyjazdu ---------- */
+function trPlanRuns(pid){
+  const by = {}; S.trackLinks.filter(l => l.planId===pid && l.runId && trActive(l)).forEach(l => (by[l.runId] = by[l.runId] || []).push(l));
+  return Object.values(by).map(xs => xs.sort((a, b) => a.stopSeq - b.stopSeq));
+}
+function trPlanVehicle(r){
+  const b = r && r.routeId ? S.bookings.find(x => x.routeId===r.routeId && x.pickup && !x.returned) || S.bookings.find(x => x.routeId===r.routeId && x.from<=today() && x.to>=today()) : null;
+  return b ? b.vehicleId : '';
+}
+function openTrPlan(pid){
+  const r = byId('routePlans', pid); if (!r) return;
+  const runs = trPlanRuns(pid), st = mtStops(r).filter(s => !s.off).map(s => ({s, c: mtClient(s.clientId)}));
+  const ok = st.filter(x => x.c && x.c.lat && x.c.lng), miss = st.filter(x => !(x.c && x.c.lat && x.c.lng));
+  const vs = S.vehicles.filter(v => v.status!=='wycofany').sort((a, b) => a.plate.localeCompare(b.plate)), defV = trPlanVehicle(r);
+  const stopMin = Number(((r.calc || {}).stopMin)) || 30;
+  const runHtml = xs => `<div class="tr-run"><div class="mt-row"><b>${plate((byId('vehicles', xs[0].vehicleId) || {}).plate || '?')}</b><span class="muted small">${fdate(xs[0].validFrom)} · postój ${xs[0].stopMin} min</span>
+      <button type="button" class="small" data-tr-copyall="${esc(xs[0].runId)}">${ic('copy')}Kopiuj wszystkie</button><button type="button" class="small ghost danger" data-tr-runoff="${esc(xs[0].runId)}">Wyłącz linki</button></div>
+    <ol class="tr-stops">${xs.map(l => `<li><span><b>${esc(l.destName || '')}</b>${l.arrivedAt ? ' <span class="pill ok">dojechało</span>' : l.etaMin!=null ? ` <span class="muted small">ok. ${new Date(Date.now() + l.etaMin * 60000).toLocaleTimeString('pl-PL', {hour: '2-digit', minute: '2-digit'})}</span>` : ''}</span>
+      <span class="tr-acts"><button type="button" class="small primary" data-tr-copy="${esc(l.id)}">Kopiuj link</button>${navigator.share ? `<button type="button" class="small" data-tr-share="${esc(l.id)}">Udostępnij</button>` : ''}<a class="small" href="${esc(trUrl(l))}" target="_blank" rel="noopener">Podgląd</a></span></li>`).join('')}</ol></div>`;
+  editing = {col: 'tr-plan', base: {}, special: async () => {
+    const w = $('#dlg-warn'), warn = t => { w.textContent = t; w.hidden = false; };
+    const vid = $('#trp-veh').value, date = $('#trp-date').value, sm = Math.max(0, Math.round(Number($('#trp-min').value) || 0));
+    if (!vid) return warn('Wybierz auto, które jedzie tą trasą.'); if (!date) return warn('Podaj dzień.'); if (!ok.length) return warn('Żaden przystanek nie ma punktu na mapie.');
+    const btn = $('#dlg-save'); btn.disabled = true;
+    try {
+      const runId = newId(), start = date===today() ? new Date().toISOString() : new Date(date + 'T00:00:00').toISOString();
+      await dbInsertMany('trackLinks', ok.map((x, i) => ({planId: pid, runId, stopSeq: i + 1, stopMin: sm, runStart: start, vehicleId: vid, validFrom: date, validTo: date,
+        destName: x.c.name, destAddress: x.c.address || null, destLat: Number(x.c.lat), destLng: Number(x.c.lng)})));
+      toast(`Utworzono ${ok.length} ${isPlural(ok.length, 'link', 'linki', 'linków')} – wyślij je klientom`); openTrPlan(pid);
+    } catch(err){ handleWriteErr(err); } finally { btn.disabled = false; }
+  }};
+  $('#dialog').classList.add('dlg-wide');
+  $('#dlg-title').textContent = `Śledzenie dla klientów – ${r.name || 'trasa'}`;
+  $('#dlg-body').innerHTML = `${runs.length ? `<div class="field full"><span class="label">Aktywne linki</span>${runs.map(runHtml).join('')}</div><p class="field full muted small">Możesz też utworzyć nowy kurs poniżej (np. inne auto albo inny dzień).</p>` : ''}
+    <div class="field"><label for="trp-veh">Auto *</label><select id="trp-veh"><option value="">— wybierz —</option>${vs.map(v => `<option value="${esc(v.id)}" ${v.id===defV ? 'selected' : ''}>${esc(v.plate)} · ${esc([v.make, v.model].filter(Boolean).join(' '))}</option>`).join('')}</select></div>
+    <div class="field"><label for="trp-date">Dzień *</label><input id="trp-date" type="date" value="${today()}"></div>
+    <div class="field"><label for="trp-min">Postój u klienta (min)</label><input id="trp-min" type="number" inputmode="numeric" min="0" step="5" value="${stopMin}"></div>
+    <div class="field full"><span class="label">Przystanki w kolejności z planu (${ok.length})</span><ol class="tr-stops">${ok.map(x => `<li><b>${esc(x.c.name)}</b>${x.c.address ? ` <span class="muted small">${esc(x.c.address)}</span>` : ''}</li>`).join('')}</ol>
+      ${miss.length ? `<p class="small" style="color:var(--warn)">Bez punktu na mapie (pominięte): ${esc(miss.map(x => x.c ? x.c.name : '?').join(', '))}</p>` : ''}</div>
+    <p class="muted small field full">Każdy klient dostaje swój link: mapa z autem i przewidywany przyjazd liczony od aktualnej pozycji przez przystanki przed nim (z postojem). Przystanki, przy których auto już było, aplikacja pomija. Link działa tylko w wybranym dniu – bez numeru auta i kierowcy.</p>
+    <div class="warnline" id="dlg-warn" hidden></div>`;
+  $('#dlg-save').textContent = runs.length ? 'Utwórz nowy kurs' : 'Utwórz linki'; $('#dlg-del').hidden = true; $('#scrim').hidden = false;
+}
+document.addEventListener('click', async e => {
+  const p = e.target.closest('[data-tr-plan]'); if (p){ e.preventDefault(); openTrPlan(p.dataset.trPlan); return; }
+  const ca = e.target.closest('[data-tr-copyall]');
+  if (ca){ e.preventDefault(); const xs = S.trackLinks.filter(l => l.runId===ca.dataset.trCopyall && !l.revoked).sort((a, b) => a.stopSeq - b.stopSeq);
+    const t = xs.map(l => `${l.destName}: ${trUrl(l)}`).join('\n');
+    try { await navigator.clipboard.writeText(t); toast(`Skopiowano ${xs.length} ${isPlural(xs.length, 'link', 'linki', 'linków')} z nazwami klientów`); } catch(_){ toast('Nie udało się skopiować'); } return; }
+  const ro = e.target.closest('[data-tr-runoff]');
+  if (ro){ e.preventDefault(); if (ro.dataset.armed!=='1'){ ro.dataset.armed = '1'; ro.textContent = 'Na pewno wyłączyć?'; return; }
+    const ids = S.trackLinks.filter(l => l.runId===ro.dataset.trRunoff).map(l => l.id);
+    try { await dbBulkUpdate('trackLinks', ids, {revoked: true}); toast('Linki wyłączone – klienci już nic nie zobaczą'); const pid = (S.trackLinks.find(l => l.runId===ro.dataset.trRunoff) || {}).planId; if (pid) openTrPlan(pid); } catch(err){ handleWriteErr(err); } }
+});

@@ -2361,3 +2361,12 @@ body:has(#env-bar) .dm-tools{top:calc(86px + var(--sat))}
 .panel.wo-veh{margin:0 0 18px;border:1px solid var(--line-2);border-radius:14px;overflow:hidden;box-shadow:0 1px 3px rgba(16,23,34,.06)}
 .panel.wo-veh > .sec-head{background:var(--surface-2,#f6f7f9);border-bottom:1px solid var(--line-2);margin:0;padding:12px 16px}
 .panel.wo-veh + .panel.wo-veh{margin-top:0}
+/* śledzenie kursu z Planera */
+.tr-run{border:1px solid var(--line-2);border-radius:10px;padding:10px;margin:6px 0}
+.tr-run .mt-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tr-stops{margin:6px 0 0;padding-left:22px}
+.tr-stops li{padding:5px 0;border-bottom:1px solid var(--line)}
+.tr-stops li:last-child{border-bottom:0}
+.tr-run .tr-stops li{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center}
+.tr-acts{display:flex;gap:6px;flex-wrap:wrap}
+.tr-acts a.small{display:inline-flex;align-items:center;padding:5px 9px;border:1px solid var(--line-2);border-radius:var(--r-sm);color:var(--ink);text-decoration:none;font-size:13px}
