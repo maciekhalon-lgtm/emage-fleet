@@ -1097,7 +1097,7 @@ async function trackInfo(sb: any, key: (k: string) => string, token: string){
     else {
       let km = air * 1.25, min = km / 65 * 60;
       try {
-        const r = await fetch(`https://routing.openstreetmap.de/routed-car/route/v1/driving/${pos.lng},${pos.lat};${(dest as Row).lng},${(dest as Row).lat}?overview=simplified&geometries=geojson`, {signal: AbortSignal.timeout(6000)});
+        const r = await fetch(`https://routing.openstreetmap.de/routed-car/route/v1/driving/${pos.lng},${pos.lat};${(dest as Row).lng},${(dest as Row).lat}?overview=full&geometries=geojson`, {signal: AbortSignal.timeout(6000)});
         const j = await r.json(); const rt = j && j.routes && j.routes[0];
         if (rt && rt.distance > 0){ km = rt.distance / 1000; min = rt.duration / 60 * 1.1; up.route_line = trLine(rt); }   // +10%: bus jedzie wolniej niż osobówka
       } catch (_) { /* zostaje szacunek w linii prostej */ }
@@ -1145,7 +1145,7 @@ async function trackRun(sb: any, key: (k: string) => string, l: Row, base: Row, 
     const coords = [pos, ...rest.map(x => ({lat: Number(x.dest_lat), lng: Number(x.dest_lng)}))];
     let legs: {s: number; m: number}[] = [];
     try {
-      const r = await fetch(`https://routing.openstreetmap.de/routed-car/route/v1/driving/${coords.map(c => c.lng + ',' + c.lat).join(';')}?overview=simplified&geometries=geojson`, {signal: AbortSignal.timeout(8000)});
+      const r = await fetch(`https://routing.openstreetmap.de/routed-car/route/v1/driving/${coords.map(c => c.lng + ',' + c.lat).join(';')}?overview=full&geometries=geojson`, {signal: AbortSignal.timeout(8000)});
       const j = await r.json(); const rt = j && j.routes && j.routes[0];
       if (rt && rt.legs && rt.legs.length === rest.length){ legs = rt.legs.map((g: Row) => ({s: g.duration * 1.1, m: g.distance})); line = trLine(rt); }
     } catch (_) { /* niżej szacunek w linii prostej */ }
@@ -1166,11 +1166,25 @@ async function trackRun(sb: any, key: (k: string) => string, l: Row, base: Row, 
   return {...out(mine), stopsBefore: before, points: pointsOf(fresh)};
 }
 
-/* przebieg drogi z OSRM (GeoJSON [lng,lat]) → [[lat,lng],…] zaokrąglone, najwyżej ~400 punktów */
+/* przebieg drogi z OSRM (GeoJSON [lng,lat], pełna geometria) → [[lat,lng],…]: upraszczanie Douglas-Peucker z tolerancją ~10 m,
+   żeby linia szła dokładnie po drodze także przy dużym przybliżeniu (zakręty, zjazdy), a odpowiedź była lekka */
 function trLine(rt: Row): number[][] | null {
   const c: number[][] = rt && rt.geometry && Array.isArray(rt.geometry.coordinates) ? rt.geometry.coordinates : [];
   if (c.length < 2) return null;
-  const step = Math.max(1, Math.ceil(c.length / 400));
-  const out = c.filter((_, i) => i % step === 0 || i === c.length - 1).map(p => [Math.round(p[1] * 1e5) / 1e5, Math.round(p[0] * 1e5) / 1e5]);
+  const tol = 0.0001;   // stopnie ≈ 7–11 m
+  const keep = new Uint8Array(c.length); keep[0] = 1; keep[c.length - 1] = 1;
+  const stack: [number, number][] = [[0, c.length - 1]];
+  while (stack.length){
+    const [a, b] = stack.pop()!; const [ax, ay] = c[a], [bx, by] = c[b], dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
+    let mx = 0, mi = -1;
+    for (let i = a + 1; i < b; i++){
+      const [px, py] = c[i]; let t = len ? ((px - ax) * dx + (py - ay) * dy) / len : 0; t = Math.max(0, Math.min(1, t));
+      const ex = ax + t * dx - px, ey = ay + t * dy - py, d = ex * ex + ey * ey;
+      if (d > mx){ mx = d; mi = i; }
+    }
+    if (mi > 0 && mx > tol * tol){ keep[mi] = 1; stack.push([a, mi], [mi, b]); }
+  }
+  const out: number[][] = [];
+  c.forEach((p, i) => { if (keep[i]) out.push([Math.round(p[1] * 1e5) / 1e5, Math.round(p[0] * 1e5) / 1e5]); });
   return out;
 }
