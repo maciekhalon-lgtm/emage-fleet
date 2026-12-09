@@ -34,6 +34,13 @@
   footer{margin-top:14px;color:var(--muted);font-size:13px;text-align:center}
   .truck{width:34px;height:34px;border-radius:50%;background:var(--accent);border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.3);display:grid;place-items:center}
   .truck svg{width:18px;height:18px}
+  .pts{list-style:none;margin:14px 0 4px;padding:0;border-left:2px solid var(--line);margin-left:6px}
+  .pts li{position:relative;padding:0 0 10px 18px;display:block}
+  .pts li .dot{position:absolute;left:-7px;top:4px;width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid var(--muted)}
+  .pts li.done .dot{background:var(--ok);border-color:var(--ok)}
+  .pts li.me .dot{border-color:var(--info)}
+  .pts li b{display:block;font-size:15px}
+  .pts li .sub{display:block;color:var(--muted);font-size:13px}
   .flag{width:16px;height:16px;border-radius:50%;background:var(--ok);border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.3)}
 </style>
 </head>
@@ -66,7 +73,9 @@ async function draw(d){
   box.className = 'card';
   box.innerHTML = `${dest ? `<p class="dest">Dostawa do<b>${esc(dest.name || dest.address)}</b>${dest.name && dest.address ? esc(dest.address) : ''}</p>` : ''}
     ${arrived ? `<div class="eta" style="font-size:30px">${main}</div>` : d.etaMin != null ? `<p class="sub" style="margin:14px 0 0">Przewidywany przyjazd</p><div class="eta" style="margin-top:2px">${main}</div>` : `<div class="eta" style="font-size:30px">${main}</div>`}
-    ${d.distKm != null && !arrived ? `<div class="sub">${String(d.distKm).replace('.', ',')} km do celu${d.stopsBefore ? ` · przed Tobą ${d.stopsBefore === 1 ? '1 inny przystanek' : d.stopsBefore + (d.stopsBefore < 5 ? ' inne przystanki' : ' innych przystanków')}` : ''}</div>` : ''}${pill}`;
+    ${d.points && d.points.length ? `<ol class="pts">${d.points.map(p => { const done = p.arrivedAt || p.etaMin === 0;
+      return `<li class="${done ? 'done' : ''}${p.me ? ' me' : ''}"><span class="dot"></span><span><b>${esc(p.label ? p.label + ': ' : '')}${esc(p.name)}</b><span class="sub">${done ? 'zaliczone' + (p.arrivedAt ? ' ' + hm(new Date(p.arrivedAt)) : '') : p.etaMin != null ? 'ok. ' + hm(new Date(Date.now() + p.etaMin * 60000)) : ''}</span></span></li>`; }).join('')}</ol>` : ''}
+    ${d.distKm != null && !arrived ? `<div class="sub">${String(d.distKm).replace('.', ',')} km do celu${d.stopsBefore && !(d.points && d.points.length) ? ` · przed Tobą ${d.stopsBefore === 1 ? '1 inny przystanek' : d.stopsBefore + (d.stopsBefore < 5 ? ' inne przystanki' : ' innych przystanków')}` : ''}</div>` : ''}${pill}`;
   foot.textContent = pos && pos.at ? `Pozycja z GPS z ${hm(new Date(pos.at))} · odświeża się co minutę` : '';
   if (!pos) return;
   try { await loadLeaflet(); } catch(_){ return; }

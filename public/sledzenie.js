@@ -92,12 +92,14 @@ function trPlanVehicle(r){
 function openTrPlan(pid, vidPre){
   const r = byId('routePlans', pid); if (!r) return;
   const runs = trPlanRuns(pid), st = mtStops(r).filter(s => !s.off).map(s => ({s, c: mtClient(s.clientId)}));
+  const zt = (S.transportOrders || []).find(o => o.planId===pid);   // kurs ze zlecenia: jeden link dla klienta (do rozładunku)
+  const ztLabels = zt ? (zt.stops || []).filter(x => x.lat != null && x.lng != null).map(x => x.type==='zaladunek' ? 'Załadunek' : 'Rozładunek') : [];
   const ok = st.filter(x => x.c && x.c.lat && x.c.lng), miss = st.filter(x => !(x.c && x.c.lat && x.c.lng));
   const vs = S.vehicles.filter(v => v.status!=='wycofany').sort((a, b) => a.plate.localeCompare(b.plate)), defV = vidPre || trPlanVehicle(r) || (((S.transportOrders || []).find(o => o.planId===pid) || {}).vehicleId) || '';
   const stopMin = Number(((r.calc || {}).stopMin)) || 30;
   const runHtml = xs => `<div class="tr-run"><div class="mt-row"><b>${plate((byId('vehicles', xs[0].vehicleId) || {}).plate || '?')}</b><span class="muted small">${fdate(xs[0].validFrom)} · postój ${xs[0].stopMin} min</span>
       <button type="button" class="small" data-tr-copyall="${esc(xs[0].runId)}">${ic('copy')}Kopiuj wszystkie</button><button type="button" class="small ghost danger" data-tr-runoff="${esc(xs[0].runId)}">Wyłącz linki</button></div>
-    <ol class="tr-stops">${xs.map(l => `<li><span><b>${esc(l.destName || '')}</b>${l.arrivedAt ? ' <span class="pill ok">dojechało</span>' : l.etaMin!=null ? ` <span class="muted small">ok. ${new Date(Date.now() + l.etaMin * 60000).toLocaleTimeString('pl-PL', {hour: '2-digit', minute: '2-digit'})}</span>` : ''}</span>
+    <ol class="tr-stops">${xs.filter(l => !l.isWaypoint).map(l => `<li><span><b>${xs.some(x => x.isWaypoint) ? `Link dla klienta – cały przebieg (${xs.length} ${isPlural(xs.length, 'punkt', 'punkty', 'punktów')}), do: ` : ''}${esc(l.destName || '')}</b>${l.arrivedAt ? ' <span class="pill ok">dojechało</span>' : l.etaMin!=null ? ` <span class="muted small">ok. ${new Date(Date.now() + l.etaMin * 60000).toLocaleTimeString('pl-PL', {hour: '2-digit', minute: '2-digit'})}</span>` : ''}</span>
       <span class="tr-acts"><button type="button" class="small primary" data-tr-copy="${esc(l.id)}">Kopiuj link</button>${navigator.share ? `<button type="button" class="small" data-tr-share="${esc(l.id)}">Udostępnij</button>` : ''}<a class="small" href="${esc(trUrl(l))}" target="_blank" rel="noopener">Podgląd</a></span></li>`).join('')}</ol></div>`;
   editing = {col: 'tr-plan', base: {}, special: async () => {
     const w = $('#dlg-warn'), warn = t => { w.textContent = t; w.hidden = false; };
@@ -107,8 +109,9 @@ function openTrPlan(pid, vidPre){
     try {
       const runId = newId(), start = date===today() ? new Date().toISOString() : new Date(date + 'T00:00:00').toISOString();
       await dbInsertMany('trackLinks', ok.map((x, i) => ({planId: pid, runId, stopSeq: i + 1, stopMin: sm, runStart: start, vehicleId: vid, validFrom: date, validTo: date,
-        destName: x.c.name, destAddress: x.c.address || null, destLat: Number(x.c.lat), destLng: Number(x.c.lng)})));
-      toast(`Utworzono ${ok.length} ${isPlural(ok.length, 'link', 'linki', 'linków')} – wyślij je klientom`); openTrPlan(pid);
+        destName: x.c.name, destAddress: x.c.address || null, destLat: Number(x.c.lat), destLng: Number(x.c.lng),
+        ...(zt ? {isWaypoint: i < ok.length - 1, stopLabel: ztLabels[i] || null} : {})})));
+      toast(zt ? 'Utworzono link dla klienta – jeden na całe zlecenie' : `Utworzono ${ok.length} ${isPlural(ok.length, 'link', 'linki', 'linków')} – wyślij je klientom`); openTrPlan(pid, vid);
     } catch(err){ handleWriteErr(err); } finally { btn.disabled = false; }
   }};
   $('#dialog').classList.add('dlg-wide');
@@ -117,16 +120,17 @@ function openTrPlan(pid, vidPre){
     <div class="field"><label for="trp-veh">Auto *</label><select id="trp-veh"><option value="">— wybierz —</option>${vs.map(v => `<option value="${esc(v.id)}" ${v.id===defV ? 'selected' : ''}>${esc(v.plate)} · ${esc([v.make, v.model].filter(Boolean).join(' '))}</option>`).join('')}</select></div>
     <div class="field"><label for="trp-date">Dzień *</label><input id="trp-date" type="date" value="${today()}"></div>
     <div class="field"><label for="trp-min">Postój u klienta (min)</label><input id="trp-min" type="number" inputmode="numeric" min="0" step="5" value="${stopMin}"></div>
-    <div class="field full"><span class="label">Przystanki w kolejności z planu (${ok.length})</span><ol class="tr-stops">${ok.map(x => `<li><b>${esc(x.c.name)}</b>${x.c.address ? ` <span class="muted small">${esc(x.c.address)}</span>` : ''}</li>`).join('')}</ol>
+    <div class="field full"><span class="label">${zt ? 'Przebieg zlecenia' : 'Przystanki w kolejności z planu'} (${ok.length})</span><ol class="tr-stops">${ok.map((x, i) => `<li>${zt && ztLabels[i] ? `<span class="muted small">${ztLabels[i]}:</span> ` : ''}<b>${esc(x.c.name)}</b>${x.c.address ? ` <span class="muted small">${esc(x.c.address)}</span>` : ''}</li>`).join('')}</ol>
       ${miss.length ? `<p class="small" style="color:var(--warn)">Bez punktu na mapie (pominięte): ${esc(miss.map(x => x.c ? x.c.name : '?').join(', '))}</p>` : ''}</div>
-    <p class="muted small field full">Każdy klient dostaje swój link: mapa z autem i przewidywany przyjazd liczony od aktualnej pozycji przez przystanki przed nim (z postojem). Przystanki, przy których auto już było, aplikacja pomija. Link działa tylko w wybranym dniu – bez numeru auta i kierowcy.</p>
+    ${zt ? `<p class="small field full"><b>Zlecenie ${esc(zt.no || '')}: jeden link dla klienta.</b> Klient widzi cały przebieg (załadunek → rozładunek), które punkty auto już zaliczyło i przewidywaną godzinę rozładunku.</p>` : ''}
+    <p class="muted small field full" ${zt ? 'hidden' : ''}>Każdy klient dostaje swój link: mapa z autem i przewidywany przyjazd liczony od aktualnej pozycji przez przystanki przed nim (z postojem). Przystanki, przy których auto już było, aplikacja pomija. Link działa tylko w wybranym dniu – bez numeru auta i kierowcy.</p>
     <div class="warnline" id="dlg-warn" hidden></div>`;
-  $('#dlg-save').textContent = runs.length ? 'Utwórz nowy kurs' : 'Utwórz linki'; $('#dlg-del').hidden = true; $('#scrim').hidden = false;
+  $('#dlg-save').textContent = zt ? (runs.length ? 'Utwórz nowy link' : 'Utwórz link dla klienta') : runs.length ? 'Utwórz nowy kurs' : 'Utwórz linki'; $('#dlg-del').hidden = true; $('#scrim').hidden = false;
 }
 document.addEventListener('click', async e => {
   const p = e.target.closest('[data-tr-plan]'); if (p){ e.preventDefault(); openTrPlan(p.dataset.trPlan); return; }
   const ca = e.target.closest('[data-tr-copyall]');
-  if (ca){ e.preventDefault(); const xs = S.trackLinks.filter(l => l.runId===ca.dataset.trCopyall && !l.revoked).sort((a, b) => a.stopSeq - b.stopSeq);
+  if (ca){ e.preventDefault(); const xs = S.trackLinks.filter(l => l.runId===ca.dataset.trCopyall && !l.revoked && !l.isWaypoint).sort((a, b) => a.stopSeq - b.stopSeq);
     const t = xs.map(l => `${l.destName}: ${trUrl(l)}`).join('\n');
     try { await navigator.clipboard.writeText(t); toast(`Skopiowano ${xs.length} ${isPlural(xs.length, 'link', 'linki', 'linków')} z nazwami klientów`); } catch(_){ toast('Nie udało się skopiować'); } return; }
   const ro = e.target.closest('[data-tr-runoff]');

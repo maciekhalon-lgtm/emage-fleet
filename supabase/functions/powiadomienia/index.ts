@@ -1083,8 +1083,8 @@ async function trackInfo(sb: any, key: (k: string) => string, token: string){
   if (today > l.valid_to) return {ok: false, ...base, msg: 'Ten link śledzenia wygasł.'};
   const out = (x: Row) => ({ok: true, ...base, pos: x.last_lat != null ? {lat: Number(x.last_lat), lng: Number(x.last_lng), at: x.last_at, driving: !!x.last_driving} : null,
     etaMin: x.eta_min, distKm: x.dist_km != null ? Number(x.dist_km) : null, arrivedAt: x.arrived_at});
-  if (l.last_at && Date.now() - Date.parse(l.last_at) < 90000) return out(l);
   if (l.run_id) return await trackRun(sb, key, l, base, out);
+  if (l.last_at && Date.now() - Date.parse(l.last_at) < 90000) return out(l);
   const cn = await workConn(sb, key, true); if (!cn) return {ok: false, ...base, msg: 'Brak połączenia z GPS.'};
   const dev = cn.devOf.get(l.vehicle_id); if (!dev) return {ok: false, ...base, msg: 'To auto nie ma lokalizatora GPS.'};
   const st: Row[] = await cn.rpc(cn.host, 'Get', {typeName: 'DeviceStatusInfo', credentials: cn.cred, search: {deviceSearch: {id: dev}}, resultsLimit: 1});
@@ -1114,6 +1114,12 @@ async function trackInfo(sb: any, key: (k: string) => string, token: string){
 async function trackRun(sb: any, key: (k: string) => string, l: Row, base: Row, out: (x: Row) => Row){
   const {data: all} = await sb.from('track_links').select('*').eq('run_id', l.run_id).eq('revoked', false).order('stop_seq');
   const stops: Row[] = (all || []).filter((x: Row) => x.dest_lat != null && x.dest_lng != null);
+  // przebieg kursu dla klienta (zlecenie: załadunek → … → rozładunek); tylko gdy kurs ma punkty po drodze
+  const pointsOf = (xs: Row[]) => xs.some((x: Row) => x.is_waypoint) ? xs.map((x: Row) => ({name: x.dest_name || '', label: x.stop_label || '', etaMin: x.eta_min, arrivedAt: x.arrived_at, me: x.id === l.id})) : undefined;
+  if (l.last_at && Date.now() - Date.parse(l.last_at) < 90000){
+    const before0 = stops.filter(x => Number(x.stop_seq) < Number(l.stop_seq) && !x.arrived_at).length;
+    return {...out(l), stopsBefore: before0, points: pointsOf(all || [])};
+  }
   const cn = await workConn(sb, key, true); if (!cn) return {ok: false, ...base, msg: 'Brak połączenia z GPS.'};
   const dev = cn.devOf.get(l.vehicle_id); if (!dev) return {ok: false, ...base, msg: 'To auto nie ma lokalizatora GPS.'};
   const now = Date.now(), from = l.run_start ? Date.parse(l.run_start) : Date.parse(l.valid_from + 'T00:00:00+01:00');
@@ -1154,5 +1160,6 @@ async function trackRun(sb: any, key: (k: string) => string, l: Row, base: Row, 
     if (x.id === l.id) mine = {...x, ...up};
   }
   const before = rest.filter(x => Number(x.stop_seq) < Number(l.stop_seq)).length;
-  return {...out(mine), stopsBefore: before};
+  const fresh = (all || []).map((x: Row) => x.id === l.id ? mine : {...x, last_at: at, eta_min: visited.has(x.id) ? 0 : (eta.get(x.id) || {min: null}).min, arrived_at: x.arrived_at || visited.get(x.id) || null});
+  return {...out(mine), stopsBefore: before, points: pointsOf(fresh)};
 }
