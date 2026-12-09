@@ -107,9 +107,10 @@ function ztEditor(){
     <div class="zt-stop-a"><input data-zt-s="${i}" data-k="name" value="${esc(s.name || '')}" placeholder="Nazwa (firma / magazyn)"><input data-zt-s="${i}" data-k="address" value="${esc(s.address || '')}" placeholder="Adres: ulica, kod, miejscowość, kraj"></div>
     <input data-zt-s="${i}" data-k="note" value="${esc(s.note || '')}" placeholder="Uwagi do punktu (np. awizacja, nr referencyjny)"></div>`;
   const parties = ztParties();
-  return `<div class="bar"><button class="ghost" data-zt-cancel>← Anuluj</button><h2>${d.id ? 'Edytuj ' + esc(d.no || 'zlecenie') : 'Nowe zlecenie'}</h2><div class="tools"><button data-zt-save>Zapisz</button><button class="primary" data-zt-save="print">Zapisz i drukuj</button></div></div>
+  const nextNo = (() => { const y = String(d.date || today()).slice(0, 4), n = Math.max(0, ...S.transportOrders.map(o => { const m = String(o.no || '').match(new RegExp('^ZT/' + y + '/(\\d+)$')); return m ? Number(m[1]) : 0; })); return `ZT/${y}/${String(n + 1).padStart(3, '0')}`; })();
+  return `<div class="bar"><button class="ghost" data-zt-cancel>← Anuluj</button><h2>${d.id ? 'Edytuj ' + esc(d.no || 'zlecenie') : `Nowe zlecenie <span class="muted zt-next">nr ${nextNo} – nada się sam przy zapisie</span>`}</h2><div class="tools"><button data-zt-save>Zapisz</button><button class="primary" data-zt-save="print">Zapisz i drukuj</button></div></div>
     <div class="panel zt-form"><div class="seg">${Object.entries(ZT_KIND).map(([k, l]) => `<button type="button" class="${d.kind===k ? 'on' : ''}" data-zt-kind="${k}">${l}</button>`).join('')}</div>
-      <div class="zt-row">${f('date', 'Data zlecenia', 'type="date"')}${f('refNo', 'Nr zlecenia klienta / referencja')}
+      <div class="zt-row">${f('date', 'Data zlecenia', 'type="date"')}${f('refNo', d.kind==='zlecone' ? 'Referencja przewoźnika (opcjonalnie)' : 'Nr zlecenia klienta (opcjonalnie)')}
         <label class="field">Status<select data-zt-d="status">${Object.entries(ZT_STAT).map(([k, [, l]]) => `<option value="${k}" ${d.status===k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div></div>
     <div class="panel zt-form"><h3>${d.kind==='zlecone' ? 'Przewoźnik' : 'Zleceniodawca (klient)'}</h3>
       <div class="zt-row">${f('partyName', 'Nazwa firmy *', 'list="zt-parties"')}<datalist id="zt-parties">${parties.map(o => `<option value="${esc(o.partyName)}">`).join('')}</datalist>${f('partyNip', 'NIP')}${f('partyContact', 'Kontakt (osoba, telefon, e-mail)')}</div>
