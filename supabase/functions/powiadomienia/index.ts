@@ -1082,7 +1082,7 @@ async function trackInfo(sb: any, key: (k: string) => string, token: string){
   if (today < l.valid_from) return {ok: false, ...base, msg: `Śledzenie będzie dostępne od ${dm(l.valid_from)}.`};
   if (today > l.valid_to) return {ok: false, ...base, msg: 'Ten link śledzenia wygasł.'};
   const out = (x: Row) => ({ok: true, ...base, pos: x.last_lat != null ? {lat: Number(x.last_lat), lng: Number(x.last_lng), at: x.last_at, driving: !!x.last_driving} : null,
-    etaMin: x.eta_min, distKm: x.dist_km != null ? Number(x.dist_km) : null, arrivedAt: x.arrived_at});
+    etaMin: x.eta_min, distKm: x.dist_km != null ? Number(x.dist_km) : null, arrivedAt: x.arrived_at, line: Array.isArray(x.route_line) ? x.route_line : null});
   if (l.run_id) return await trackRun(sb, key, l, base, out);
   if (l.last_at && Date.now() - Date.parse(l.last_at) < 90000) return out(l);
   const cn = await workConn(sb, key, true); if (!cn) return {ok: false, ...base, msg: 'Brak połączenia z GPS.'};
@@ -1097,9 +1097,9 @@ async function trackInfo(sb: any, key: (k: string) => string, token: string){
     else {
       let km = air * 1.25, min = km / 65 * 60;
       try {
-        const r = await fetch(`https://routing.openstreetmap.de/routed-car/route/v1/driving/${pos.lng},${pos.lat};${(dest as Row).lng},${(dest as Row).lat}?overview=false`, {signal: AbortSignal.timeout(6000)});
+        const r = await fetch(`https://routing.openstreetmap.de/routed-car/route/v1/driving/${pos.lng},${pos.lat};${(dest as Row).lng},${(dest as Row).lat}?overview=simplified&geometries=geojson`, {signal: AbortSignal.timeout(6000)});
         const j = await r.json(); const rt = j && j.routes && j.routes[0];
-        if (rt && rt.distance > 0){ km = rt.distance / 1000; min = rt.duration / 60 * 1.1; }   // +10%: bus jedzie wolniej niż osobówka
+        if (rt && rt.distance > 0){ km = rt.distance / 1000; min = rt.duration / 60 * 1.1; up.route_line = trLine(rt); }   // +10%: bus jedzie wolniej niż osobówka
       } catch (_) { /* zostaje szacunek w linii prostej */ }
       up.eta_min = Math.round(min); up.dist_km = Math.round(km * 10) / 10;
     }
@@ -1115,7 +1115,8 @@ async function trackRun(sb: any, key: (k: string) => string, l: Row, base: Row, 
   const {data: all} = await sb.from('track_links').select('*').eq('run_id', l.run_id).eq('revoked', false).order('stop_seq');
   const stops: Row[] = (all || []).filter((x: Row) => x.dest_lat != null && x.dest_lng != null);
   // przebieg kursu dla klienta (zlecenie: załadunek → … → rozładunek); tylko gdy kurs ma punkty po drodze
-  const pointsOf = (xs: Row[]) => xs.some((x: Row) => x.is_waypoint) ? xs.map((x: Row) => ({name: x.dest_name || '', label: x.stop_label || '', etaMin: x.eta_min, arrivedAt: x.arrived_at, me: x.id === l.id})) : undefined;
+  const pointsOf = (xs: Row[]) => xs.some((x: Row) => x.is_waypoint) ? xs.map((x: Row) => ({name: x.dest_name || '', label: x.stop_label || '', etaMin: x.eta_min, arrivedAt: x.arrived_at, me: x.id === l.id,
+    lat: x.dest_lat != null ? Number(x.dest_lat) : null, lng: x.dest_lng != null ? Number(x.dest_lng) : null})) : undefined;
   if (l.last_at && Date.now() - Date.parse(l.last_at) < 90000){
     const before0 = stops.filter(x => Number(x.stop_seq) < Number(l.stop_seq) && !x.arrived_at).length;
     return {...out(l), stopsBefore: before0, points: pointsOf(all || [])};
@@ -1139,13 +1140,14 @@ async function trackRun(sb: any, key: (k: string) => string, l: Row, base: Row, 
   }
   const rest = stops.filter(x => !visited.has(x.id));
   const eta = new Map<string, {min: number; km: number}>();
+  let line: number[][] | null = null;
   if (rest.length){
     const coords = [pos, ...rest.map(x => ({lat: Number(x.dest_lat), lng: Number(x.dest_lng)}))];
     let legs: {s: number; m: number}[] = [];
     try {
-      const r = await fetch(`https://routing.openstreetmap.de/routed-car/route/v1/driving/${coords.map(c => c.lng + ',' + c.lat).join(';')}?overview=false`, {signal: AbortSignal.timeout(8000)});
+      const r = await fetch(`https://routing.openstreetmap.de/routed-car/route/v1/driving/${coords.map(c => c.lng + ',' + c.lat).join(';')}?overview=simplified&geometries=geojson`, {signal: AbortSignal.timeout(8000)});
       const j = await r.json(); const rt = j && j.routes && j.routes[0];
-      if (rt && rt.legs && rt.legs.length === rest.length) legs = rt.legs.map((g: Row) => ({s: g.duration * 1.1, m: g.distance}));
+      if (rt && rt.legs && rt.legs.length === rest.length){ legs = rt.legs.map((g: Row) => ({s: g.duration * 1.1, m: g.distance})); line = trLine(rt); }
     } catch (_) { /* niżej szacunek w linii prostej */ }
     if (!legs.length) legs = rest.map((x, i) => { const km = haversineKm(coords[i], coords[i + 1]) * 1.25; return {s: km / 65 * 3600, m: km * 1000}; });
     let t = 0, m = 0;
@@ -1153,7 +1155,7 @@ async function trackRun(sb: any, key: (k: string) => string, l: Row, base: Row, 
   }
   const at = new Date().toISOString(); let mine: Row = l;
   for (const x of all || []){
-    const up: Row = {last_lat: pos.lat, last_lng: pos.lng, last_at: at, last_driving: !!s0.isDriving, eta_min: null, dist_km: null};
+    const up: Row = {last_lat: pos.lat, last_lng: pos.lng, last_at: at, last_driving: !!s0.isDriving, eta_min: null, dist_km: null, route_line: line};
     if (visited.has(x.id)){ up.eta_min = 0; up.dist_km = 0; if (!x.arrived_at) up.arrived_at = visited.get(x.id); }
     else if (eta.has(x.id)){ up.eta_min = eta.get(x.id)!.min; up.dist_km = eta.get(x.id)!.km; }
     await sb.from('track_links').update(up).eq('id', x.id);
@@ -1162,4 +1164,13 @@ async function trackRun(sb: any, key: (k: string) => string, l: Row, base: Row, 
   const before = rest.filter(x => Number(x.stop_seq) < Number(l.stop_seq)).length;
   const fresh = (all || []).map((x: Row) => x.id === l.id ? mine : {...x, last_at: at, eta_min: visited.has(x.id) ? 0 : (eta.get(x.id) || {min: null}).min, arrived_at: x.arrived_at || visited.get(x.id) || null});
   return {...out(mine), stopsBefore: before, points: pointsOf(fresh)};
+}
+
+/* przebieg drogi z OSRM (GeoJSON [lng,lat]) → [[lat,lng],…] zaokrąglone, najwyżej ~400 punktów */
+function trLine(rt: Row): number[][] | null {
+  const c: number[][] = rt && rt.geometry && Array.isArray(rt.geometry.coordinates) ? rt.geometry.coordinates : [];
+  if (c.length < 2) return null;
+  const step = Math.max(1, Math.ceil(c.length / 400));
+  const out = c.filter((_, i) => i % step === 0 || i === c.length - 1).map(p => [Math.round(p[1] * 1e5) / 1e5, Math.round(p[0] * 1e5) / 1e5]);
+  return out;
 }

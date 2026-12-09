@@ -41,6 +41,8 @@
   .pts li.me .dot{border-color:var(--info)}
   .pts li b{display:block;font-size:15px}
   .pts li .sub{display:block;color:var(--muted);font-size:13px}
+  .wpt{width:14px;height:14px;border-radius:50%;background:#f39c12;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+  .wpt.done{background:#9aa3ad}
   .flag{width:16px;height:16px;border-radius:50%;background:var(--ok);border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.3)}
 </style>
 </head>
@@ -59,7 +61,7 @@ const box = document.getElementById('box'), foot = document.getElementById('foot
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hm = d => d.toLocaleTimeString('pl-PL', {hour: '2-digit', minute: '2-digit'});
 const dur = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
-let map = null, truck = null, flag = null, fitted = false;
+let map = null, truck = null, flag = null, fitted = false, line = null, ptLayer = null;
 function loadLeaflet(){ return new Promise((ok, bad) => { if (window.L) return ok(); const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js'; s.onload = ok; s.onerror = bad; document.head.append(s); }); }
 function msg(t, sub){ box.className = 'card msg'; box.innerHTML = `<b>${esc(t)}</b>${sub ? `<p>${esc(sub)}</p>` : ''}`; }
 async function draw(d){
@@ -84,9 +86,18 @@ async function draw(d){
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'}).addTo(map); }
   const tIcon = L.divIcon({className: '', html: '<div class="truck"><svg viewBox="0 0 24 24" fill="none" stroke="#1a1100" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h11v9H3zM14 9h4l3 3v3h-7"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg></div>', iconSize: [34, 34], iconAnchor: [17, 17]});
   if (!truck) truck = L.marker([pos.lat, pos.lng], {icon: tIcon}).addTo(map); else truck.setLatLng([pos.lat, pos.lng]);
-  if (dest && dest.lat != null && !flag) flag = L.marker([dest.lat, dest.lng], {icon: L.divIcon({className: '', html: '<div class="flag"></div>', iconSize: [22, 22], iconAnchor: [11, 11]})}).addTo(map);
+  if (dest && dest.lat != null && !flag) flag = L.marker([dest.lat, dest.lng], {icon: L.divIcon({className: '', html: '<div class="flag"></div>', iconSize: [22, 22], iconAnchor: [11, 11]}), title: dest.name || ''}).addTo(map).bindTooltip(esc(dest.name || 'Cel'));
+  // planowana trasa: od auta przez niezaliczone punkty do celu
+  if (line){ line.remove(); line = null; }
+  if (d.line && d.line.length > 1 && !arrived){ line = L.polyline(d.line, {color: '#2457c5', weight: 5, opacity: .75}).addTo(map); truck.bringToFront && truck.setZIndexOffset(1000); }
+  // punkty po drodze (np. załadunek): szare – zaliczone, pomarańczowe – przed autem
+  if (ptLayer){ ptLayer.remove(); ptLayer = null; }
+  const pts = (d.points || []).filter(p => !p.me && p.lat != null);
+  if (pts.length){ ptLayer = L.layerGroup(pts.map(p => { const done = p.arrivedAt || p.etaMin === 0;
+    return L.marker([p.lat, p.lng], {icon: L.divIcon({className: '', html: `<div class="wpt ${done ? 'done' : ''}"></div>`, iconSize: [18, 18], iconAnchor: [9, 9]})}).bindTooltip(esc((p.label ? p.label + ': ' : '') + p.name + (done ? ' – zaliczone' : ''))); })).addTo(map); }
   if (!fitted){ fitted = true;
-    if (flag) map.fitBounds(L.latLngBounds([[pos.lat, pos.lng], [dest.lat, dest.lng]]).pad(0.25), {maxZoom: 14}); else map.setView([pos.lat, pos.lng], 12); }
+    const b = L.latLngBounds([[pos.lat, pos.lng]]); if (flag) b.extend([dest.lat, dest.lng]); pts.forEach(p => b.extend([p.lat, p.lng])); if (line) b.extend(line.getBounds());
+    if (b.getNorthEast().equals(b.getSouthWest())) map.setView([pos.lat, pos.lng], 12); else map.fitBounds(b.pad(0.15), {maxZoom: 14}); }
 }
 async function tick(){
   if (!/^[a-f0-9]{32,80}$/.test(token)) return msg('Nieprawidłowy link', 'Poproś nadawcę o nowy link do śledzenia.');
