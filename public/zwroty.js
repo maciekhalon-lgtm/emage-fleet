@@ -377,8 +377,13 @@ function zwDomPanel(mine){
 function zwDomDraft(w){
   const last = zwMyWbs().find(x => x.status!=='anulowany'), src = w || last, act = typeof myActive==='function' ? myActive() : null;
   const sndOpts = zwDomSenders(), recs = S.wbRecipients || [];
-  const sndId = src ? (sndOpts.find(o => o.text.trim()===String(src.sender || '').trim() && o.wh.trim()===String(src.senderWh || '').trim()) || sndOpts.find(o => o.text.trim()===String(src.sender || '').trim()) || {}).id : '';
-  const recId = src && src.recipientId && recs.some(r => r.id===src.recipientId) ? src.recipientId : recs.length===1 ? recs[0].id : '';
+  // nowy list: domyślnie nadawca AUTO-PARTNER z magazynem Zgorzelec i odbiorca AUTO-PARTNER z magazynem Kowale (poprawiany list – jego dane)
+  const AP = /AUTO.?PARTNER/i;
+  const defSnd = (sndOpts.find(o => AP.test(o.name) && /ZGORZELEC/i.test(o.wh)) || sndOpts.find(o => AP.test(o.name) && o.id!=='def') || {}).id || '';
+  const defRec = (recs.find(r => AP.test(r.name) && /KOWALE/i.test([r.whName, r.whAddress].join(' '))) || recs.find(r => AP.test(r.name)) || {}).id || '';
+  const sndId = w ? (sndOpts.find(o => o.text.trim()===String(w.sender || '').trim() && o.wh.trim()===String(w.senderWh || '').trim()) || sndOpts.find(o => o.text.trim()===String(w.sender || '').trim()) || {}).id
+    : defSnd || (src ? (sndOpts.find(o => o.text.trim()===String(src.sender || '').trim()) || {}).id : '');
+  const recId = w ? (w.recipientId && recs.some(r => r.id===w.recipientId) ? w.recipientId : '') : defRec || (src && src.recipientId && recs.some(r => r.id===src.recipientId) ? src.recipientId : '');
   const it = w && (w.items || [])[0] || {};
   const domIds = (S.returns || []).filter(r => r.driverId===myDriverId() && r.status==='dom').map(r => r.id);
   const onIds = w ? zwOfWaybill(w.id).map(r => r.id) : [];
