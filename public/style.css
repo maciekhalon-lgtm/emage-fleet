@@ -2376,8 +2376,12 @@ body:has(#env-bar) .dm-tools{top:calc(86px + var(--sat))}
 .tr-acts{display:flex;gap:6px;flex-wrap:wrap}
 .tr-acts a.small{display:inline-flex;align-items:center;padding:5px 9px;border:1px solid var(--line-2);border-radius:var(--r-sm);color:var(--ink);text-decoration:none;font-size:13px}
 /* zlecenia transportowe */
-.zt-form h3{margin:0 0 10px}
-.zt-form .seg{margin-bottom:12px}
+.zt-form{padding:18px 20px 16px}
+.zt-form h3{margin:0 0 12px;font-size:16px}
+.zt-form .seg{margin-bottom:14px;display:flex;width:100%;max-width:520px}
+.zt-form .seg button{flex:1 1 0;white-space:normal;text-align:center;line-height:1.25}
+.zt-stop{background:color-mix(in srgb,var(--sunk) 45%,transparent)}
+@media (max-width:640px){.zt-form{padding:14px 14px 12px}.zt-form .zt-stop{padding:10px 8px}.zt-form .zt-stop-h > select,.zt-form .zt-stop-h > input{flex:1 1 140px;min-width:0}}
 .zt-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:8px}
 .zt-form .field{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
 .zt-form .field input,.zt-form .field select,.zt-form .field textarea{font-size:16px;color:var(--ink)}
@@ -2440,3 +2444,9 @@ main > .panel + .panel, .fold .panel + .panel, .panel + .panel.fold{margin-top:1
   .sec-head > h3,.sec-head > h2{flex:1 1 auto;min-width:min(100%,190px)}
   details.fold>summary.sec-head{flex-wrap:nowrap}
 }
+/* jasny motyw: karty i panele z delikatną krawędzią – białe karty nie rozpływają się w beżowym tle */
+:root:not([data-theme="dark"]) .panel,:root:not([data-theme="dark"]) .kpi,:root:not([data-theme="dark"]) .d-card{box-shadow:0 0 0 1px rgba(40,32,16,.08),0 1px 2px rgba(0,0,0,.04),0 8px 22px -14px rgba(0,0,0,.16)}
+/* pole wyboru w nagłówku sekcji nie rozpycha się na całą szerokość (np. miesiąc w Paletach) */
+.sec-head select{width:auto;flex:0 1 auto;min-width:150px}
+@media (max-width:640px){.sec-head select{flex:1 1 100%}}
+.zt-next{display:block;margin:4px 0 0;font-size:13px;font-weight:500;letter-spacing:0}

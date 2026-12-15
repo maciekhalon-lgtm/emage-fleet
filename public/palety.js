@@ -80,7 +80,7 @@ function palMonthCalc(month){
     rows: inM.sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt))};
 }
 const palWho = m => m.kind==='oddane' || m.kind==='korekta' ? (m.recipient || '') : [m.driverId ? dName(m.driverId) : '', m.vehicleId ? ((byId('vehicles', m.vehicleId) || {}).plate || '') : ''].filter(Boolean).join(' · ');
-const palSigned = (m, k) => { const s = palSaldoSign(m), v = m[k]; return m.kind==='korekta' ? (v > 0 ? '+' + v : String(v)) : s < 0 ? '−' + v : s > 0 ? '+' + v : String(v); };
+const palSigned = (m, k) => { const s = palSaldoSign(m), v = m[k]; if (!Number(v)) return '0'; return m.kind==='korekta' ? (v > 0 ? '+' + v : String(v)) : s < 0 ? '−' + v : s > 0 ? '+' + v : String(v); };
 
 function viewPallets(){
   if (!P().manage) return '';
