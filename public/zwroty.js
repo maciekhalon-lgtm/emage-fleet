@@ -379,8 +379,9 @@ function zwDomDraft(w){
   const sndOpts = zwDomSenders(), recs = S.wbRecipients || [];
   // nowy list: domyślnie nadawca AUTO-PARTNER z magazynem Zgorzelec i odbiorca AUTO-PARTNER z magazynem Kowale (poprawiany list – jego dane)
   const AP = /AUTO.?PARTNER/i;
-  const defSnd = (sndOpts.find(o => AP.test(o.name) && /ZGORZELEC/i.test(o.wh)) || sndOpts.find(o => AP.test(o.name) && o.id!=='def') || {}).id || '';
-  const defRec = (recs.find(r => AP.test(r.name) && /KOWALE/i.test([r.whName, r.whAddress].join(' '))) || recs.find(r => AP.test(r.name)) || {}).id || '';
+  const cfg = wbCfg();   // kierownik może ustawić domyślnych w „Ustawieniach listów”; bez ustawienia – AUTO-PARTNER Zgorzelec → Kowale
+  const defSnd = (sndOpts.find(o => o.id===cfg.drvSender) || sndOpts.find(o => AP.test(o.name) && /ZGORZELEC/i.test(o.wh)) || sndOpts.find(o => AP.test(o.name) && o.id!=='def') || {}).id || '';
+  const defRec = (recs.find(r => r.id===cfg.drvRecipient) || recs.find(r => AP.test(r.name) && /KOWALE/i.test([r.whName, r.whAddress].join(' '))) || recs.find(r => AP.test(r.name)) || {}).id || '';
   const sndId = w ? (sndOpts.find(o => o.text.trim()===String(w.sender || '').trim() && o.wh.trim()===String(w.senderWh || '').trim()) || sndOpts.find(o => o.text.trim()===String(w.sender || '').trim()) || {}).id
     : defSnd || (src ? (sndOpts.find(o => o.text.trim()===String(src.sender || '').trim()) || {}).id : '');
   const recId = w ? (w.recipientId && recs.some(r => r.id===w.recipientId) ? w.recipientId : '') : defRec || (src && src.recipientId && recs.some(r => r.id===src.recipientId) ? src.recipientId : '');

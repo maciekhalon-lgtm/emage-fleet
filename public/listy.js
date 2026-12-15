@@ -7,7 +7,7 @@
    ============================================================================ */
 const wbOn = () => !!P().manage && optOn('waybills');
 const WB_HEAD_DEF = 'Emage Group Sp. z o.o.\n53-534 Wrocław, ul. Tadeusza Zielińskiego 43/6\nTel. 882166933\nKRS: 0000579426    REGON: 362706691    NIP: 8943067387\nNr rej. BDO: 000584657    www.emage.com.pl';
-const wbCfg = () => { const s = S.settings.find(x => x.id==='waybill') || {}; return {head: s.header || WB_HEAD_DEF, senders: Array.isArray(s.senders) ? s.senders : [], startYear: s.startYear || 2026, startNo: s.startNo || 370}; };
+const wbCfg = () => { const s = S.settings.find(x => x.id==='waybill') || {}; return {head: s.header || WB_HEAD_DEF, senders: Array.isArray(s.senders) ? s.senders : [], startYear: s.startYear || 2026, startNo: s.startNo || 370, defSender: s.defSender || 'def', drvSender: s.drvSender || '', drvRecipient: s.drvRecipient || ''}; };
 const wbSenderName = t => String(t || '').trim().split('\n')[0];
 /* nadawcy zapisani do wyboru: {id, name, address, regon, nip, extra, whName, whAddress}; starsze wpisy {text, wh} rozkładamy na pola */
 function wbSnd(s){
@@ -19,6 +19,10 @@ function wbSnd(s){
 const wbSndText = s => [s.name, s.address, s.regon || s.nip ? [s.regon ? `REGON: ${s.regon}` : '', s.nip ? `NIP: ${s.nip}` : ''].filter(Boolean).join('    ') : '', s.extra].map(x => String(x || '').trim()).filter(Boolean).join('\n');
 const wbSndWh = s => [s.whName, s.whAddress].map(x => String(x || '').trim()).filter(Boolean).join('\n');
 const wbSenders = () => wbCfg().senders.map(wbSnd);
+/* nadawca o danym id ('def' = dane Emage z nagłówka): tekst na liście + magazyn nadawczy */
+function wbSenderById(id){ const c = wbCfg(); if (!id || id==='def') return {id: 'def', name: wbSenderName(c.head), text: c.head, wh: ''};
+  const s = wbSenders().find(x => x.id===id); return s ? {id: s.id, name: s.name, text: wbSndText(s), wh: wbSndWh(s)} : null; }
+const wbDefSender = () => wbSenderById(wbCfg().defSender) || wbSenderById('def');
 let wbSndEdit = null, wbSndCtx = 'book';
 function wbSenderForm(s){
   const v = k => esc(s[k] || '');
@@ -34,10 +38,10 @@ function wbSendersPanel(){
   const c = wbCfg(), ss = wbSenders().sort((a, b) => String(a.name).localeCompare(b.name, 'pl'));
   const ed = wbSndCtx==='book' && wbSndEdit ? (wbSndEdit==='new' ? {} : ss.find(x => x.id===wbSndEdit)) : null;
   return `<div class="panel wb-setp"><div class="wb-inner">
-    <p class="muted small">Nadawców wybierasz w formularzu listu; magazyn nadawczy wpisuje się sam i można go zmienić w danym liście. Domyślnego nadawcę (Emage) zmieniasz w zakładce „Domyślny nadawca i numeracja”.</p>
+    <p class="muted small">Nadawców wybierasz w formularzu listu; magazyn nadawczy wpisuje się sam i można go zmienić w danym liście. Domyślnego nadawcę (wstawia się do każdego nowego listu) wybierasz w zakładce „Domyślny nadawca i numeracja”.</p>
     <div class="tablewrap"><table><thead><tr><th>Nadawca</th><th>Adres</th><th>NIP</th><th>Magazyn nadawczy</th></tr></thead><tbody>
-      <tr><td><b>${esc(wbSenderName(c.head))}</b> <span class="pill">domyślny</span></td><td>${esc(c.head.split('\n').slice(1, 2).join(''))}</td><td></td><td></td></tr>
-      ${ss.map(s => `<tr class="click" data-wb-sndopen="${esc(s.id)}"><td><b>${esc(s.name)}</b></td><td>${esc(s.address || '').replace(/\n/g, ', ')}</td><td class="num">${esc(s.nip || '')}</td><td>${esc(s.whName || '')}</td></tr>`).join('')}</tbody></table></div>
+      <tr><td><b>${esc(wbSenderName(c.head))}</b> <span class="pill">dane Emage</span>${c.defSender==='def' || !wbSenders().some(x => x.id===c.defSender) ? ' <span class="pill ok">domyślny</span>' : ''}</td><td>${esc(c.head.split('\n').slice(1, 2).join(''))}</td><td></td><td></td></tr>
+      ${ss.map(s => `<tr class="click" data-wb-sndopen="${esc(s.id)}"><td><b>${esc(s.name)}</b>${c.defSender===s.id ? ' <span class="pill ok">domyślny</span>' : ''}${c.drvSender===s.id ? ' <span class="pill">listy kierowców</span>' : ''}</td><td>${esc(s.address || '').replace(/\n/g, ', ')}</td><td class="num">${esc(s.nip || '')}</td><td>${esc(s.whName || '')}</td></tr>`).join('')}</tbody></table></div>
     ${ed ? wbSenderForm(ed) : `<div class="row-act" style="justify-content:flex-start"><button type="button" class="small" data-wb-sndnew>${ic('plus')}Dodaj nadawcę</button></div>`}</div></div>`;
 }
 async function wbCfgSave(patch){ const cur = S.settings.find(x => x.id==='waybill') || {}; const {id, updatedAt, updatedBy, createdBy, ...rest} = cur;
@@ -175,9 +179,12 @@ function wbCfgPanel(){
   const c = wbCfg(), next = S.waybills.filter(w => w.year===new Date().getFullYear()).reduce((m, w) => Math.max(m, w.no || 0), 0);
   const nextNo = next ? next + 1 : (c.startYear===new Date().getFullYear() ? c.startNo : 1);
   return `<div class="panel wb-setp"><div class="wb-inner"><p><span class="muted">Następny numer listu:</span> <b>${nextNo}/${new Date().getFullYear()}</b></p>
-    <label>Domyślny nadawca (wstawia się do każdego nowego listu)<textarea id="wb-head" rows="6">${esc(c.head)}</textarea></label>
+    <label>Domyślny nadawca – wstawia się do każdego nowego listu<select data-wb-defsnd>${[wbSenderById('def'), ...wbSenders().map(x => wbSenderById(x.id))].map(o => `<option value="${esc(o.id)}" ${o.id===(wbSenderById(c.defSender) ? c.defSender : 'def') ? 'selected' : ''}>${esc(o.name)}${o.wh ? ' · ' + esc(o.wh.split('\n')[0]) : ''}${o.id==='def' ? ' (dane Emage)' : ''}</option>`).join('')}</select></label>
+    <div class="wb-2"><label>Listy kierowców (Magazyn DOM) – domyślny nadawca<select data-wb-drvcfg="drvSender"><option value="">AUTO-PARTNER · magazyn Zgorzelec (automatycznie)</option>${[wbSenderById('def'), ...wbSenders().map(x => wbSenderById(x.id))].map(o => `<option value="${esc(o.id)}" ${o.id===c.drvSender ? 'selected' : ''}>${esc(o.name)}${o.wh ? ' · ' + esc(o.wh.split('\n')[0]) : ''}</option>`).join('')}</select></label>
+      <label>Listy kierowców (Magazyn DOM) – domyślny odbiorca<select data-wb-drvcfg="drvRecipient"><option value="">AUTO-PARTNER · magazyn Kowale (automatycznie)</option>${S.wbRecipients.slice().sort((a, b) => String(a.name).localeCompare(b.name, 'pl')).map(r => `<option value="${esc(r.id)}" ${r.id===c.drvRecipient ? 'selected' : ''}>${esc(r.name)}${r.whName ? ' · ' + esc(r.whName) : ''}</option>`).join('')}</select></label></div>
+    <label>Dane firmy Emage (nagłówek nadawcy „Emage Group”)<textarea id="wb-head" rows="6">${esc(c.head)}</textarea></label>
     <p class="muted small">Numer nadaje się sam: kolejny w roku daty listu. W ${c.startYear} numeracja zaczyna się od ${c.startNo}, w następnych latach od 1. Numer raz nadany się nie zmienia.</p>
-    <div class="row-act"><button type="button" class="small primary" data-wb-cfgsave>Zapisz nagłówek</button></div></div></div>`;
+    <div class="row-act"><button type="button" class="small primary" data-wb-cfgsave>Zapisz dane Emage</button></div></div></div>`;
 }
 
 /* ---------- podgląd jednego listu ---------- */
@@ -203,7 +210,7 @@ function wbNewDraft(src){
   const d = src ? {...src, items: (src.items || []).map(x => ({...x}))} : {date: today(), rName: '', rAddress: '', rRegon: '', rNip: '', whName: '', whAddress: '', items: [], weightKg: '', vehicleId: '', plate: '', departDate: '', note: ''};
   if (src && !src.id){ d.date = today(); d.departDate = ''; d.status = 'wystawiony'; d.printedAt = null; d.printedBy = null; }
   if (!d.items.length) d.items.push(wbBlankItem(d));
-  if (!d.sender) d.sender = wbCfg().head;
+  if (!d.sender){ const o = wbDefSender(); d.sender = o.text; if (!String(d.senderWh || '').trim()) d.senderWh = o.wh; }
   d.saveRec = true; d.saveSender = false; d.sndOpen = false; d.recOpen = false; d.noteOpen = false;
   d.items.forEach(it => { it.placeOpen = false; });
   return d;
@@ -312,10 +319,13 @@ document.addEventListener('input', e => {
     return; }
   if (t.dataset.wbI!=null){ const it = wbEdit.items[Number(t.dataset.wbI)]; if (!it) return; it[t.dataset.wbK] = t.value; if (t.dataset.wbK==='place') it.placeTouched = true; wbUpdateSums(); }
 });
-document.addEventListener('change', e => {
+document.addEventListener('change', async e => {
   const t = e.target; if (!t.dataset) return;
   if (t.id==='wb-year'){ wbYear = t.value; return render(); }
   if (t.id==='wb-status'){ wbStatus = t.value; return render(); }
+  if ((t.dataset.wbDefsnd!=null || t.dataset.wbDrvcfg) && P().manage){
+    const patch = t.dataset.wbDefsnd!=null ? {defSender: t.value || 'def'} : {[t.dataset.wbDrvcfg]: t.value || ''};
+    try { await wbCfgSave(patch); toast(t.dataset.wbDefsnd!=null ? 'Zapisano domyślnego nadawcę' : 'Zapisano ustawienie list kierowców'); render(); } catch(err){ handleWriteErr(err); } return; }
   if (!wbEdit) return;
   if (t.dataset.wbRec!=null){ const r = byId('wbRecipients', t.value);
     wbEdit.recipientId = r ? r.id : ''; wbEdit.recOpen = false;
@@ -376,5 +386,5 @@ document.addEventListener('click', async e => {
       if (wbSndCtx==='editor' && wbEdit){ wbEdit.sender = wbSndText(s); wbEdit.senderWh = wbSndWh(s); wbEdit.saveSender = false; }
       wbSndEdit = null; toast('Zapisano nadawcę'); render(); } catch(err){ handleWriteErr(err); } return; }
   if (d.wbCfgsave!=null){ wbCfgOpen = true;
-    try { await wbCfgSave({header: ($('#wb-head') || {}).value || WB_HEAD_DEF}); toast('Zapisano nagłówek nadawcy'); render(); } catch(err){ handleWriteErr(err); } return; }
+    try { await wbCfgSave({header: ($('#wb-head') || {}).value || WB_HEAD_DEF}); toast('Zapisano dane Emage'); render(); } catch(err){ handleWriteErr(err); } return; }
 });
