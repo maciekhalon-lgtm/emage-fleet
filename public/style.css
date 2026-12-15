@@ -2392,8 +2392,14 @@ body:has(#env-bar) .dm-tools{top:calc(86px + var(--sat))}
 .zt-sides{display:grid;grid-template-columns:1fr 1fr;gap:5mm;margin-bottom:5mm}
 .zt-sides > div,.zt-box{border:1px solid #999;padding:3mm}
 .zt-lbl{display:block;font-size:10px;text-transform:none;color:#555;font-weight:700;margin-bottom:1mm}
-.zt-pts{width:100%;border-collapse:collapse;margin-bottom:5mm}
-.zt-pts th,.zt-pts td{border:1px solid #999;padding:2mm;text-align:left;vertical-align:top}
+.zt-pts{width:100%;border-collapse:separate;border-spacing:0;border-top:1px solid #999;border-left:1px solid #999;margin-bottom:5mm}
+.zt-pts th,.zt-pts td{border:solid #999;border-width:0 1px 1px 0;padding:2mm;text-align:left;vertical-align:top}
+.zt-pts tr,.zt-grid,.zt-box,.zt-sign,.zt-sides{break-inside:avoid;page-break-inside:avoid}
+.zt-pts thead{display:table-header-group}
+.zt-pts tr:last-child td{border-bottom:1px solid #999}
+.zt-pts thead tr:first-child th{border-radius:0}
+.zt-box:last-of-type{break-after:avoid;page-break-after:avoid}
+.zt-sign{break-before:avoid;page-break-before:avoid}
 .zt-pts th{background:#f0f0f0;font-size:11px}
 .zt-grid{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid #999;margin-bottom:5mm}
 .zt-grid > div{padding:2.5mm;border-right:1px solid #ddd;border-bottom:1px solid #ddd}
