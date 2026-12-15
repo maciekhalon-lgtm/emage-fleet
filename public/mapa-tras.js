@@ -127,20 +127,60 @@ function mtNoticeUndo(t, undo){
 document.addEventListener('click', e => { if (!e.target.closest('[data-mt-undo]') || !mtNoticeUndo.fn) return; const f = mtNoticeUndo.fn; mtNoticeUndo.fn = null; mtNotice(''); f(); toast('Cofnięto'); });
 function mtNotice(t){ const n = document.getElementById('mt-notice'); if (!n) return; n.textContent = t; n.hidden = !t; clearTimeout(mtNotice.t); if (t && !mtPicking) mtNotice.t = setTimeout(() => { n.hidden = true; }, 5000); }
 
-/* ---------- przejazd po drogach (OSRM) ---------- */
+/* ---------- przejazd po drogach (OSRM) ----------
+   Serwer tras odrzuca część zapytań, gdy przyjdzie ich kilkanaście naraz (wszystkie trasy przy otwarciu planera) –
+   dlatego najwyżej 2 zapytania jednocześnie i do 4 prób z rosnącą przerwą; dopiero potem „linia poglądowa”. */
+let mtRoadBusy = 0; const mtRoadWait = [];
+const MT_OSRM = ['https://routing.openstreetmap.de/routed-car/route/v1/driving/', 'https://router.project-osrm.org/route/v1/driving/'];   // drugi serwer, gdy pierwszy nie odpowiada
+/* wyznaczone przejazdy zapamiętane w przeglądarce (30 dni) – planer nie pyta serwera o trasy, które się nie zmieniły */
+const MT_RC_KEY = 'mt-road-v1', MT_RC_TTL = 30 * 864e5;
+let mtRC = null;
+function mtRCLoad(){ if (mtRC) return mtRC; try { mtRC = JSON.parse(localStorage.getItem(MT_RC_KEY) || '{}') || {}; } catch(_){ mtRC = {}; } return mtRC; }
+function mtRCGet(key){ const c = mtRCLoad()[key]; if (!c || Date.now() - c.at > MT_RC_TTL) return null; return {distance: c.d, duration: c.t, geometry: {coordinates: c.g}}; }
+function mtRCPut(key, route){
+  const rc = mtRCLoad(), g = mtSimplify(route.geometry.coordinates, 0.00025).map(([x, y]) => [Math.round(x * 1e5) / 1e5, Math.round(y * 1e5) / 1e5]);
+  rc[key] = {d: route.distance, t: route.duration, g, at: Date.now()};
+  Object.keys(rc).sort((a, b) => rc[b].at - rc[a].at).slice(60).forEach(k => { delete rc[k]; });
+  for (let i = 0; i < 3; i++){ try { localStorage.setItem(MT_RC_KEY, JSON.stringify(rc)); return; } catch(_){ const o = Object.keys(rc).sort((a, b) => rc[a].at - rc[b].at).slice(0, 10); if (!o.length) return; o.forEach(k => { delete rc[k]; }); } }
+}
+/* uproszczenie linii (Douglas-Peucker), tolerancja w stopniach (~25 m) – tysiące punktów z serwera → kilkaset, przebieg po drogach bez zmian */
+function mtSimplify(pts, tol){
+  if (pts.length < 3) return pts.slice();
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+  const k = Math.cos((pts[0][1] || 50) * Math.PI / 180), st = [[0, pts.length - 1]];
+  while (st.length){
+    const [a, b] = st.pop(), ax = pts[a][0], ay = pts[a][1], dx = (pts[b][0] - ax) * k, dy = pts[b][1] - ay, L2 = dx * dx + dy * dy;
+    let m = -1, md = tol * tol;
+    for (let i = a + 1; i < b; i++){ const px = (pts[i][0] - ax) * k, py = pts[i][1] - ay;
+      let d; if (!L2) d = px * px + py * py; else { const t = Math.max(0, Math.min(1, (px * dx + py * dy) / L2)), qx = px - t * dx, qy = py - t * dy; d = qx * qx + qy * qy; }
+      if (d > md){ md = d; m = i; } }
+    if (m > 0){ keep[m] = 1; st.push([a, m], [m, b]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+function mtRoadQueue(res, done){ mtRoadWait.push({res, done, tries: 0}); mtRoadPump(); }
+function mtRoadPump(){
+  while (mtRoadBusy < 2 && mtRoadWait.length){
+    const job = mtRoadWait.shift(); mtRoadBusy++;
+    fetch(MT_OSRM[job.tries % MT_OSRM.length] + job.res.key + '?overview=full&geometries=geojson', {signal: AbortSignal.timeout(25000)})
+      .then(x => { if (!x.ok) throw Error(); return x.json(); })
+      .then(d => { if (d.code!=='Ok' || !d.routes || !d.routes[0]) throw Error(d.code || ''); Object.assign(job.res, {status: 'ready', data: d.routes[0]}); try { mtRCPut(job.res.key, d.routes[0]); } catch(_){} job.done(); })
+      .catch(err => { job.tries++;
+        if (job.tries < 4 && !/NoRoute|InvalidQuery/.test(String(err && err.message))) setTimeout(() => { mtRoadWait.push(job); mtRoadPump(); }, [1500, 4000, 9000][job.tries - 1]);
+        else { job.res.status = 'error'; job.done(); } })
+      .finally(() => { mtRoadBusy--; mtRoadPump(); });
+  }
+}
+/* „Ponów” przy trasie z linią poglądową */
+document.addEventListener('click', e => { const b = e.target.closest('[data-mt-reroute]'); if (!b) return; mtCalc.delete(b.dataset.mtReroute); const r = mtRoutes().find(x => x.id===b.dataset.mtReroute); if (r){ document.querySelectorAll(`[data-mt-metric="${r.id}"]`).forEach(n => { n.innerHTML = mtMetric(r); }); mtDraw(); } });
 function mtRoad(r){
   const pts = mtPoints(r), key = pts.map(p => p.lng.toFixed(5) + "," + p.lat.toFixed(5)).join(';');
   const prev = mtCalc.get(r.id);
   if (prev && prev.key===key) return prev;
-  const res = {key, status: pts.length < 2 ? 'empty' : 'loading'};
+  const cached = pts.length < 2 ? null : mtRCGet(key);
+  const res = cached ? {key, status: 'ready', data: cached} : {key, status: pts.length < 2 ? 'empty' : 'loading'};
   mtCalc.set(r.id, res);
-  if (res.status==='loading'){
-    fetch('https://routing.openstreetmap.de/routed-car/route/v1/driving/' + key + '?overview=full&geometries=geojson', {signal: AbortSignal.timeout(12000)})
-      .then(x => { if (!x.ok) throw Error(); return x.json(); })
-      .then(d => { if (d.code!=='Ok' || !d.routes || !d.routes[0]) throw Error(); Object.assign(res, {status: 'ready', data: d.routes[0]}); })
-      .catch(() => { res.status = 'error'; })
-      .finally(() => { if (mtCalc.get(r.id)===res){ document.querySelectorAll(`[data-mt-metric="${r.id}"]`).forEach(n => { n.innerHTML = mtMetric(r); }); mtDraw(); if (typeof dmDraw==='function') dmDraw(); } });
-  }
+  if (res.status==='loading') mtRoadQueue(res, () => { if (mtCalc.get(r.id)===res){ document.querySelectorAll(`[data-mt-metric="${r.id}"]`).forEach(n => { n.innerHTML = mtMetric(r); }); mtDraw(); if (typeof dmDraw==='function') dmDraw(); } });
   return res;
 }
 function mtMetric(r){
@@ -150,7 +190,8 @@ function mtMetric(r){
     const rt = mtLinked(r), inv = rt && Number(rt.km) > 0 ? ` · do faktury ${new Intl.NumberFormat('pl-PL').format(rt.km)} km` : '';
     return `${kmR.toLocaleString('pl-PL', {maximumFractionDigits: 1})} km · ${mins >= 60 ? Math.floor(mins / 60) + ' godz. ' : ''}${mins % 60} min${inv}`;
   }
-  return {empty: 'Ustaw co najmniej dwa punkty ze współrzędnymi', loading: 'Wyznaczanie przejazdu…', error: 'Przejazd niedostępny – linia poglądowa'}[x.status];
+  if (x.status==='error') return `Przejazd niedostępny – linia poglądowa <span class="link" role="button" tabindex="0" data-mt-reroute="${esc(r.id)}">Ponów</span>`;
+  return {empty: 'Ustaw co najmniej dwa punkty ze współrzędnymi', loading: 'Wyznaczanie przejazdu…'}[x.status];
 }
 
 /* ---------- rysowanie ---------- */
