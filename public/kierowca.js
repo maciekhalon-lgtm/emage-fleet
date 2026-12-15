@@ -157,6 +157,7 @@ function viewMyCar(){
       qa(`data-accident="${esc(v.id)}"`, 'alert', 'Szkoda', 'kolizja, zdjęcia', 'bad'),
       loadingRoutesOk() ? qa('data-action="loading"', 'box', 'Załadunek', loadingCount() ? `zaznaczone: ${loadingCount()}` : 'czyj towar wiozę') : '',
       optOn('returns') && myDriverId() ? qa('href="#moje-zwroty"', 'scan', 'Skanuj zwroty', zwMyOpen() ? `do zdania: ${zwMyOpen()}` : 'kody zwrotów') : '',
+      typeof zwHomeOn==='function' && zwHomeOn() ? qa('href="#moje-listy"', 'print', 'Utwórz list przewozowy', zwDomCount() ? `w Magazynie DOM: ${zwDomCount()}` : 'z Magazynu DOM') : '',
       hasDocs ? qa(`data-mydocs="${esc(v.id)}"`, 'clip', 'Dokumenty', 'dowód, polisa') : '',
       v.assistancePhone ? qa(`href="tel:${esc(String(v.assistancePhone).replace(/\s/g, ''))}"`, 'phone', 'Assistance', esc(v.assistancePhone)) : ''].filter(Boolean).join('');
   } else if (meDriver() && meDriver().active===false){
@@ -187,7 +188,8 @@ function viewMyCar(){
       P().mycar ? '' : qa('href="#moj-grafik"', 'cal', 'Grafik', 'kiedy jadę'),
       P().mycar ? '' : qa('href="#moja-historia"', 'hist', 'Historia', 'tankowania, trasy'),
       optOn('workEvents') && myDriverId() ? qa('href="#moja-karta"', 'clip', 'Karta pracy', 'godziny z GPS') : '',
-      optOn('returns') && myDriverId() ? qa('href="#moje-zwroty"', 'scan', 'Skanuj zwroty', zwMyOpen() ? `do zdania: ${zwMyOpen()}` : 'kody zwrotów') : ''].filter(Boolean);
+      optOn('returns') && myDriverId() ? qa('href="#moje-zwroty"', 'scan', 'Skanuj zwroty', zwMyOpen() ? `do zdania: ${zwMyOpen()}` : 'kody zwrotów') : '',
+      typeof zwHomeOn==='function' && zwHomeOn() ? qa('href="#moje-listy"', 'print', 'Utwórz list przewozowy', zwDomCount() ? `w Magazynie DOM: ${zwDomCount()}` : 'z Magazynu DOM') : ''].filter(Boolean);
     // „Inne auto” zostaje nawet sam – inaczej kierowca z „Twoim busem” nie ma jak wybrać innego auta
     quick = quick.join('');
   }

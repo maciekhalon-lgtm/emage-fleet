@@ -153,7 +153,6 @@ function viewMyReturns(){
     return `<li class="zw-item${zwLast && zwLast.code===r.code && Date.now() - zwLast.at < 3000 ? ' flash' : ''}"><div><b class="zw-code">${esc(r.code)}</b>${codeCount.get(r.code) > 1 ? ' <span class="pill warn" title="Ten sam kod zeskanowano więcej niż raz">powtórzony</span>' : ''}
       <span class="muted small">${zwClName(r) ? `<b>${esc(zwClName(r))}</b> · ` : ''}${esc(zwWhen(r.scannedAt))}${v ? ' · ' + esc(v) : ''}${r.src ? ' · ' + esc(ZW_SRC[r.src] || r.src) : ''}</span></div>
       <button type="button" class="ghost small zw-del" data-zw-del="${esc(r.id)}" aria-label="Usuń skan ${esc(r.code)}">${ic('x')}</button></li>`; };
-  if (zwDomEdit) return zwDomEditor();
   const home = zwHomeOn(), domArmed = Date.now() - zwDomArm < 5000;
   const handed = mine.filter(r => r.status==='zdany'), byDay = new Map();
   handed.forEach(r => { const k = zwTs(r.handedAt || r.scannedAt).day; byDay.set(k, (byDay.get(k) || 0) + 1); });
@@ -171,9 +170,8 @@ function viewMyReturns(){
       ${open.length ? `<ul class="zw-list">${open.map(row).join('')}</ul>
         <button type="button" class="d-main ${armed ? 'warn' : ''}" data-zw-hand>${ic('check')}${armed ? `Na pewno? Zdaję ${open.length} ${isPlural(open.length, 'zwrot', 'zwroty', 'zwrotów')}` : `Zdaj zwroty na magazyn główny (${open.length})`}</button>
         ${home ? `<button type="button" class="d-main ghost ${domArmed ? 'warn' : ''}" data-zw-hand="dom">${ic('check')}${domArmed ? `Na pewno? Zdaję ${open.length} na Magazyn DOM` : `Zdaj na Magazyn DOM (${open.length})`}</button>` : ''}
-        <p class="muted small">Zdaj, gdy oddasz zwroty na magazynie głównym${home ? ' albo odłożysz je na swój Magazyn DOM (z niego wystawisz list przewozowy)' : ''}. Po zdaniu nie można ich już usunąć.</p>`
+        <p class="muted small">Zdaj, gdy oddasz zwroty na magazynie głównym${home ? ' albo odłożysz je na swój Magazyn DOM (list z nich wystawisz w „Utwórz list przewozowy”)' : ''}. Po zdaniu nie można ich już usunąć.</p>`
       : `<p class="muted">Nie masz zwrotów do zdania. Zeskanuj pierwszy kod powyżej.</p>`}</div></section>
-    ${home ? zwDomPanel(mine) : ''}
     ${byDay.size ? `<details class="panel d-card zw-hist"><summary>Zdane wcześniej</summary><ul class="zw-body">${[...byDay].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 30).map(([d, n]) => `<li><span>${fdate(d)}</span><b>${n}</b></li>`).join('')}</ul></details>` : ''}
   </div>`;
 }
@@ -350,6 +348,14 @@ document.addEventListener('click', async e => {
    Na liście nic się nie zmienia (nadawca, magazyn nadawczy i odbiorca z zapisanych przez kierownika) – DOM to tylko miejsce
    „odłożenia” zwrotów, z którego kierowca wystawia list. Numeracja wspólna z listami kierownika. */
 const zwHomeOn = () => { if (!zwOn() || !optOn('waybills')) return false; const d = byId('drivers', myDriverId()); return !!(d && d.homeWh && d.active!==false); };
+const zwDomCount = () => (S.returns || []).filter(r => r.driverId===myDriverId() && r.status==='dom').length;
+function viewMyWaybills(){
+  const back = `<a class="ghost btn small" href="#moje">${ic('back')}Wróć</a>`;
+  if (!zwHomeOn()) return `<div class="section driver"><div class="bar"><h2>Listy przewozowe</h2><div class="tools">${back}</div></div><div class="panel empty"><p>Ta opcja nie jest dla Ciebie włączona – włącza ją kierownik floty.</p></div></div>`;
+  if (zwDomEdit) return zwDomEditor();
+  const mine = (S.returns || []).filter(r => r.driverId===myDriverId());
+  return `<div class="section driver zw"><div class="bar"><h2>Utwórz list przewozowy</h2><div class="tools">${back}</div></div>${zwDomPanel(mine)}</div>`;
+}
 const zwMyWbs = () => (S.waybills || []).filter(w => me && w.createdBy===me.id).sort((a, b) => (b.year - a.year) || (b.no - a.no));
 function zwDomPanel(mine){
   const dom = mine.filter(r => r.status==='dom'), wbs = zwMyWbs().slice(0, 15);
@@ -362,7 +368,7 @@ function zwDomPanel(mine){
   return `<section class="panel d-card zd"><div class="sec-head"><h3>Magazyn DOM <span class="muted">(${dom.length})</span></h3></div><div class="zw-body">
       ${dom.length ? `<details class="zd-list"><summary>Zwroty w Twoim Magazynie DOM: <b>${dom.length}</b></summary><ul class="zw-list">${dom.map(r => `<li class="zw-item"><div><b class="zw-code">${esc(r.code)}</b><span class="muted small">${zwClName(r) ? `<b>${esc(zwClName(r))}</b> · ` : ''}${esc(zwWhen(r.scannedAt))}</span></div></li>`).join('')}</ul></details>
         <button type="button" class="d-main" data-zd-new>${ic('plus')}Wystaw list przewozowy (${dom.length} ${isPlural(dom.length, 'zwrot', 'zwroty', 'zwrotów')})</button>`
-      : '<p class="muted">Brak zwrotów w Magazynie DOM. Zeskanowane zwroty zdasz tu przyciskiem „Zdaj na Magazyn DOM”.</p>'}
+      : `<p class="muted">Brak zwrotów w Magazynie DOM. Zeskanowane zwroty zdasz na DOM w „Skanuj zwroty” przyciskiem „Zdaj na Magazyn DOM”.</p><button type="button" class="d-main ghost" data-zd-new>${ic('plus')}Wystaw list bez zwrotów</button>`}
     </div></section>
     <section class="panel d-card zd"><div class="sec-head"><h3>Moje listy przewozowe</h3></div><div class="zw-body">
       ${wbs.length ? `<ul class="zd-wbs">${wbs.map(wbRow).join('')}</ul><p class="muted small">List możesz poprawić do czasu wydruku. Anulowanie listu przenosi jego zwroty z powrotem do Magazynu DOM.</p>`
