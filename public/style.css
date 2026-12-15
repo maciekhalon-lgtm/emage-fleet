@@ -2434,3 +2434,9 @@ main > .panel + .panel, .fold .panel + .panel, .panel + .panel.fold{margin-top:1
 .site-foot{margin-top:auto;padding:22px 0 4px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px;text-align:center;line-height:1.5}
 .auth-foot{border-top:0;padding:18px 0 0;margin-top:18px}
 @media print{.site-foot{display:none!important}}
+/* telefon: nagłówek sekcji nie ściska się do wąskiej kolumny obok przycisków – przyciski przechodzą pod tytuł */
+@media (max-width:640px){
+  .sec-head{flex-wrap:wrap;row-gap:8px}
+  .sec-head > h3,.sec-head > h2{flex:1 1 auto;min-width:min(100%,190px)}
+  details.fold>summary.sec-head{flex-wrap:nowrap}
+}
