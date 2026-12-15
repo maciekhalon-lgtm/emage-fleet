@@ -2261,6 +2261,11 @@ html.zw-cam-open,html.zw-cam-open body{overflow:hidden}
 .zw-spec-t th,.zw-spec-t td{border:1px dotted #000;padding:1.6mm 1.5mm;text-align:left;color:#000;background:#fff;vertical-align:top}
 .zw-spec-t th{font-family:"DejaVu Sans Condensed","Arial Narrow",Arial,sans-serif;font-weight:400}
 .zw-spec-t td.r{text-align:right;width:8mm}
+.zw-spec-t th,.zw-spec-t td{padding:.8mm 1.2mm;line-height:1.2}
+.zw-spec-t.zw-c2{font-size:9.5pt}.zw-spec-t.zw-c3{font-size:8.5pt}
+.zw-spec-t .zw-gs{white-space:nowrap}
+.zw-spec-t td.r:not(:first-child),.zw-spec-t th.r:not(:first-child){border-left:1.5px solid #000}
+.zw-spec-t tr{break-inside:avoid;page-break-inside:avoid}
 .zw .d-main.warn{background:var(--warn);color:#fff}
 .zw-body{padding:0 16px 16px}.zw-hist summary{padding:16px}
 .zw-selbar{position:sticky;top:8px;z-index:5;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--surface);border:2px solid var(--accent);border-radius:14px;padding:10px 12px;margin:0 0 12px;box-shadow:var(--shadow-sm)}

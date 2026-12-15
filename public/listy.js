@@ -105,6 +105,7 @@ async function wbPrint(id){
   const spec = typeof zwSpecHtml==='function' ? zwSpecHtml(w) : '';   // specyfikacja zwrotów – druga strona
   el.innerHTML = `<div class="pa wb-print">${wbDocHtml(w, who)}</div>${spec ? `<div class="pa wb-print pa-page">${spec}</div>` : ''}`;
   wbFitA4(el.querySelector('.wb-print .wb-doc'), wbDocHtml(w, who));
+  if (spec) wbFitA4(el.querySelector('.pa-page .wb-doc'), spec);
   document.documentElement.classList.add('print-doc');
   setTimeout(() => { window.print(); document.documentElement.classList.remove('print-doc'); }, 60);
   try { await db.collection('waybills').doc(id).update({printedAt: new Date().toISOString(), printedBy: who}); } catch(_){}   // kto i kiedy drukował – tylko informacja

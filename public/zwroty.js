@@ -242,12 +242,16 @@ async function zwAfterWbSave(wid){   // nowy list wystawiony z „Nowy list z ty
 const zwOfWaybill = id => zwSort((S.returns || []).filter(r => r.waybillId===id)).reverse();
 function zwSpecHtml(w){
   const xs = zwOfWaybill(w.id); if (!xs.length) return '';
+  /* kody w 1–3 kolumnach obok siebie (numeracja w dół kolumny), żeby specyfikacja mieściła się na jednej kartce A4 (ok. 100 kodów bez pomniejszania) */
+  const cols = xs.length <= 20 ? 1 : xs.length <= 60 ? 2 : 3, per = Math.ceil(xs.length / cols);
+  const when = r => { const t = zwTs(r.scannedAt), d = String(t.day || ''); return `${d ? d.slice(8, 10) + '.' + d.slice(5, 7) : ''} ${t.time}`; };
+  const cell = i => { const r = xs[i]; return r ? `<td class="r">${i + 1}</td><td><b>${esc(r.code)}</b></td><td class="zw-gs">${when(r)}</td>` : '<td class="r"></td><td></td><td></td>'; };
+  const head = Array.from({length: cols}, () => '<th class="r">Lp.</th><th>Kod zwrotu</th><th>Skan</th>').join('');
+  const body = Array.from({length: per}, (_, r) => `<tr>${Array.from({length: cols}, (_, c) => cell(c * per + r)).join('')}</tr>`).join('');
   return `<div class="wb-doc zw-spec">
     <h1 class="wb-title">SPECYFIKACJA ZWROTÓW <small>do listu przewozowego nr</small> <b>${esc(wbNo(w))}</b> <small>z dnia</small> <b>${fdate(w.date)}</b></h1>
     <div class="wb-kv"><span>Odbiorca:</span><div>${esc(w.rName || '')}</div></div>
-    <table class="zw-spec-t"><thead><tr><th>Lp.</th><th>Kod zwrotu</th><th>Data skanowania</th><th>Godzina skanowania</th></tr></thead><tbody>
-      ${xs.map((r, i) => { const t = zwTs(r.scannedAt); return `<tr><td class="r">${i + 1}</td><td><b>${esc(r.code)}</b></td><td>${fdate(t.day)}</td><td>${t.time}</td></tr>`; }).join('')}
-    </tbody></table>
+    <table class="zw-spec-t zw-c${cols}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>
     <p class="wb-big">ŁĄCZNA LICZBA ZWROTÓW: <b>${xs.length}</b></p>
     <div class="wb-sign"><div><span>.................................</span>Podpis magazyniera wydającego</div><div><span>...................................</span>Podpis odbierającego</div></div>
   </div>`;
@@ -273,6 +277,7 @@ function zwSpecPrint(id){
   const w = byId('waybills', id); if (!w) return;
   let el = $('#print-area'); if (!el){ el = document.createElement('div'); el.id = 'print-area'; document.body.appendChild(el); }
   el.innerHTML = `<div class="pa wb-print">${zwSpecHtml(w)}</div>`;
+  if (typeof wbFitA4==='function') wbFitA4(el.querySelector('.wb-print .wb-doc'), zwSpecHtml(w));
   document.documentElement.classList.add('print-doc');
   setTimeout(() => { window.print(); document.documentElement.classList.remove('print-doc'); }, 60);
 }
