@@ -2428,3 +2428,9 @@ body:has(#env-bar) .dm-tools{top:calc(86px + var(--sat))}
 .zd-ret-h{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
 .zd-ret .zw-pick-list{max-height:320px;overflow:auto}
 @media (max-width:480px){.zd-2{grid-template-columns:1fr}}
+/* odstęp między panelami ułożonymi jeden pod drugim (bez tego tabele i podsumowania zlewały się w jeden blok) */
+main > .panel + .panel, .fold .panel + .panel, .panel + .panel.fold{margin-top:14px}
+/* stopka: właściciel i prawa autorskie */
+.site-foot{margin-top:auto;padding:22px 0 4px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px;text-align:center;line-height:1.5}
+.auth-foot{border-top:0;padding:18px 0 0;margin-top:18px}
+@media print{.site-foot{display:none!important}}

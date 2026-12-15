@@ -67,6 +67,7 @@
     <div class="auth-side">
       <button type="button" class="ghost icon auth-theme" data-action="theme-toggle" aria-label="Zmień motyw"></button>
       <form id="auth-form" novalidate></form>
+      <footer class="site-foot auth-foot">© <span data-year>2026</span> Emage Group Sp. z o.o. · Emage FLEET · Wszelkie prawa zastrzeżone.</footer>
     </div>
   </div>
 </div>
@@ -104,6 +105,7 @@
     </header>
     <div id="notices"></div>
     <main id="view"></main>
+    <footer class="site-foot">© <span data-year>2026</span> Emage Group Sp. z o.o. · Emage FLEET · Wszelkie prawa zastrzeżone.</footer>
   </div>
 
   <div class="fab-wrap" id="fab" hidden><div class="fab-menu" id="fab-menu" hidden></div><button type="button" class="fab" data-action="fab" aria-label="Szybko dodaj" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
@@ -201,5 +203,6 @@
 <script src="app.js"></script>
 <script src="baza.js"></script>
 <script src="auth.js"></script>
+<script>document.querySelectorAll('[data-year]').forEach(e => { e.textContent = new Date().getFullYear(); });</script>
 </body>
 </html>
