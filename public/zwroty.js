@@ -6,16 +6,17 @@ const zwOn = () => optOn('returns');
 const zwMyOpen = () => (S.returns || []).filter(r => r.driverId===myDriverId() && r.status==='u_kierowcy').length;
 const ZW_SRC = {kamera: 'aparat', zdjecie: 'zdjęcie', reka: 'ręcznie'};
 let zwSel = new Set(), zwPending = null;   // zaznaczone w „Zwroty” / czekające na nowy list
-let zwHandArm = 0, zwLast = null, zwF = {from: '', to: '', drv: '', st: ''}, zwPick = new Set(), zwPickOpen = false;
+let zwHandArm = 0, zwDomArm = 0, zwDomEdit = null, zwWbCancelArm = null, zwLast = null, zwF = {from: '', to: '', drv: '', st: ''}, zwPick = new Set(), zwPickOpen = false;
 const zwTs = ts => { const d = new Date(ts); return {day: d.toLocaleDateString('sv-SE', {timeZone: 'Europe/Warsaw'}), time: d.toLocaleTimeString('pl-PL', {timeZone: 'Europe/Warsaw', hour: '2-digit', minute: '2-digit', second: '2-digit'})}; };
 const zwWhen = ts => { const x = zwTs(ts); return `${fdate(x.day)} ${x.time}`; };
 const zwDrvName = id => { const d = id && byId('drivers', id); return d ? d.name : '—'; };
 const zwPlate = id => { const v = id && byId('vehicles', id); return v ? v.plate : ''; };
 const zwSort = xs => xs.slice().sort((a, b) => String(b.scannedAt).localeCompare(String(a.scannedAt)));
-const zwStatus = r => r.waybillId ? 'lista' : r.status==='zdany' ? 'zdany' : 'u_kierowcy';
+const zwStatus = r => r.waybillId ? 'lista' : r.status==='zdany' ? 'zdany' : r.status==='dom' ? 'dom' : 'u_kierowcy';
 function zwStatusPill(r){
   if (r.waybillId){ const w = byId('waybills', r.waybillId); return `<span class="pill ok">list ${w ? esc(wbNo(w)) : ''}</span>`; }
   if (r.status==='zdany') return `<span class="pill info" title="Zdany na magazyn ${r.handedAt ? esc(zwWhen(r.handedAt)) : ''}">na magazynie</span>`;
+  if (r.status==='dom') return `<span class="pill" title="Zdany na Magazyn DOM kierowcy ${r.handedAt ? esc(zwWhen(r.handedAt)) : ''}">Magazyn DOM</span>`;
   return '<span class="pill warn">u kierowcy</span>';
 }
 
@@ -152,7 +153,9 @@ function viewMyReturns(){
     return `<li class="zw-item${zwLast && zwLast.code===r.code && Date.now() - zwLast.at < 3000 ? ' flash' : ''}"><div><b class="zw-code">${esc(r.code)}</b>${codeCount.get(r.code) > 1 ? ' <span class="pill warn" title="Ten sam kod zeskanowano więcej niż raz">powtórzony</span>' : ''}
       <span class="muted small">${zwClName(r) ? `<b>${esc(zwClName(r))}</b> · ` : ''}${esc(zwWhen(r.scannedAt))}${v ? ' · ' + esc(v) : ''}${r.src ? ' · ' + esc(ZW_SRC[r.src] || r.src) : ''}</span></div>
       <button type="button" class="ghost small zw-del" data-zw-del="${esc(r.id)}" aria-label="Usuń skan ${esc(r.code)}">${ic('x')}</button></li>`; };
-  const handed = mine.filter(r => r.status!=='u_kierowcy'), byDay = new Map();
+  if (zwDomEdit) return zwDomEditor();
+  const home = zwHomeOn(), domArmed = Date.now() - zwDomArm < 5000;
+  const handed = mine.filter(r => r.status==='zdany'), byDay = new Map();
   handed.forEach(r => { const k = zwTs(r.handedAt || r.scannedAt).day; byDay.set(k, (byDay.get(k) || 0) + 1); });
   return `<div class="section driver zw">
     <div class="bar"><h2>Skanuj zwroty</h2><div class="tools">${back}</div></div>
@@ -167,8 +170,10 @@ function viewMyReturns(){
     <section class="panel d-card"><div class="sec-head"><h3>Do zdania na magazyn <span class="muted">(${open.length})</span></h3></div><div class="zw-body">
       ${open.length ? `<ul class="zw-list">${open.map(row).join('')}</ul>
         <button type="button" class="d-main ${armed ? 'warn' : ''}" data-zw-hand>${ic('check')}${armed ? `Na pewno? Zdaję ${open.length} ${isPlural(open.length, 'zwrot', 'zwroty', 'zwrotów')}` : `Zdaj zwroty na magazyn główny (${open.length})`}</button>
-        <p class="muted small">Zdaj, gdy oddasz zwroty na magazynie głównym. Po zdaniu nie można ich już usunąć.</p>`
+        ${home ? `<button type="button" class="d-main ghost ${domArmed ? 'warn' : ''}" data-zw-hand="dom">${ic('check')}${domArmed ? `Na pewno? Zdaję ${open.length} na Magazyn DOM` : `Zdaj na Magazyn DOM (${open.length})`}</button>` : ''}
+        <p class="muted small">Zdaj, gdy oddasz zwroty na magazynie głównym${home ? ' albo odłożysz je na swój Magazyn DOM (z niego wystawisz list przewozowy)' : ''}. Po zdaniu nie można ich już usunąć.</p>`
       : `<p class="muted">Nie masz zwrotów do zdania. Zeskanuj pierwszy kod powyżej.</p>`}</div></section>
+    ${home ? zwDomPanel(mine) : ''}
     ${byDay.size ? `<details class="panel d-card zw-hist"><summary>Zdane wcześniej</summary><ul class="zw-body">${[...byDay].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 30).map(([d, n]) => `<li><span>${fdate(d)}</span><b>${n}</b></li>`).join('')}</ul></details>` : ''}
   </div>`;
 }
@@ -190,13 +195,13 @@ function viewReturns(){
   const cls = [...new Set(all.map(zwClName).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pl'));
   const drvs = [...new Set(all.map(r => r.driverId).filter(Boolean))].map(id => byId('drivers', id)).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name, 'pl'));
   const head = `<div class="bar"><h2>Zwroty</h2><div class="tools"><button class="ghost" data-zw-xlsx ${rows.length ? '' : 'disabled'}>${ic('download')}Excel</button></div></div>
-    <div class="zw-sum"><div><b>${cnt('u_kierowcy')}</b><span>u kierowców</span></div><div><b>${cnt('zdany')}</b><span>na magazynie, bez listu</span></div><div><b>${cnt('lista')}</b><span>na listach przewozowych</span></div></div>
+    <div class="zw-sum"><div><b>${cnt('u_kierowcy')}</b><span>u kierowców</span></div>${cnt('dom') ? `<div><b>${cnt('dom')}</b><span>w Magazynach DOM kierowców</span></div>` : ''}<div><b>${cnt('zdany')}</b><span>na magazynie, bez listu</span></div><div><b>${cnt('lista')}</b><span>na listach przewozowych</span></div></div>
     <div class="wb-filters zw-filters">
       <input type="search" id="zw-q" data-zw-q placeholder="Szukaj po kodzie zwrotu lub kliencie…" value="${esc(zwF.q || '')}" aria-label="Szukaj zwrotu">
       <label>Od <input type="date" data-zw-f="from" value="${esc(zwF.from)}"></label><label>Do <input type="date" data-zw-f="to" value="${esc(zwF.to)}"></label>
       <select data-zw-f="drv" aria-label="Kierowca"><option value="">Wszyscy kierowcy</option>${drvs.map(d => `<option value="${esc(d.id)}" ${zwF.drv===d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>
       ${cls.length ? `<select data-zw-f="cl" aria-label="Klient"><option value="">Wszyscy klienci</option>${cls.map(c => `<option ${zwF.cl===c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : ''}
-      <select data-zw-f="st" aria-label="Status"><option value="">Każdy status</option>${[['u_kierowcy', 'U kierowcy'], ['zdany', 'Na magazynie, bez listu'], ['lista', 'Na liście przewozowym']].map(([k, l]) => `<option value="${k}" ${zwF.st===k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
+      <select data-zw-f="st" aria-label="Status"><option value="">Każdy status</option>${[['u_kierowcy', 'U kierowcy'], ['dom', 'W Magazynie DOM kierowcy'], ['zdany', 'Na magazynie, bez listu'], ['lista', 'Na liście przewozowym']].map(([k, l]) => `<option value="${k}" ${zwF.st===k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
   if (!rows.length) return head + `<div class="panel empty"><p>${all.length ? 'Brak zwrotów dla tych filtrów.' : 'Kierowcy nie zeskanowali jeszcze żadnych zwrotów. Skanują je w swoim panelu: „Skanuj zwroty”.'}</p></div>`;
   const shown = rows.slice(0, 1000), canSel = r => r.status==='zdany' && !r.waybillId;
   [...zwSel].forEach(id => { const r = byId('returns', id); if (!r || !canSel(r)) zwSel.delete(id); });
@@ -212,7 +217,7 @@ function viewReturns(){
     <div class="panel tablewrap"><table class="zw-tbl stack"><thead><tr><th class="zw-ck">${selable.length ? `<input type="checkbox" data-zw-selall ${allOn ? 'checked' : ''} aria-label="Zaznacz wszystkie zdane">` : ''}</th><th>Lp.</th><th>Kod zwrotu</th><th>Klient</th><th>Data skanu</th><th>Godzina</th><th>Kierowca</th><th>Auto</th><th>Status</th><th>Zdany na magazyn</th><th></th></tr></thead><tbody>
     ${shown.map((r, i) => { const t = zwTs(r.scannedAt);
       const ck = canSel(r) ? `<input type="checkbox" data-zw-sel="${esc(r.id)}" ${zwSel.has(r.id) ? 'checked' : ''} aria-label="Zaznacz ${esc(r.code)}">`
-        : `<input type="checkbox" disabled title="${r.waybillId ? 'Już na liście przewozowym' : 'Niezdany na magazyn – nie może trafić na specyfikację'}" aria-label="Niedostępny">`;
+        : `<input type="checkbox" disabled title="${r.waybillId ? 'Już na liście przewozowym' : r.status==='dom' ? 'W Magazynie DOM – list wystawia kierowca' : 'Niezdany na magazyn – nie może trafić na specyfikację'}" aria-label="Niedostępny">`;
       return `<tr class="${zwSel.has(r.id) ? 'zw-on' : ''}"><td class="zw-ck">${ck}</td><td class="num" data-l="Lp.">${rows.length - i}</td><td data-l="Kod"><b class="zw-code">${esc(r.code)}</b>${r.note ? `<span class="sub">${esc(r.note)}</span>` : ''}</td>
         <td data-l="Klient"><input class="zw-clin" list="zw-cl-all" data-zw-setcl="${esc(r.id)}" value="${esc(zwClName(r))}" placeholder="przypisz klienta" aria-label="Klient zwrotu ${esc(r.code)}"></td><td class="num" data-l="Data">${fdate(t.day)}</td><td class="num" data-l="Godzina">${t.time}</td>
         <td data-l="Kierowca">${esc(zwDrvName(r.driverId))}</td><td data-l="Auto">${esc(zwPlate(r.vehicleId))}</td><td data-l="Status">${zwStatusPill(r)}</td><td class="num" data-l="Zdany">${r.handedAt ? esc(zwWhen(r.handedAt)) : '—'}</td>
@@ -223,7 +228,7 @@ function zwExcel(rows, name){
   const H = ['Lp.', 'Kod zwrotu', 'Klient', 'Data skanu', 'Godzina skanu', 'Kierowca', 'Nr rej.', 'Źródło', 'Status', 'Zdany na magazyn', 'List przewozowy', 'Notatka'];
   const data = zwSort(rows).reverse().map((r, i) => { const t = zwTs(r.scannedAt), w = r.waybillId && byId('waybills', r.waybillId);
     return [{v: i + 1, s: 9}, {v: String(r.code), s: 9}, {v: zwClName(r), s: 9}, {v: {date: t.day}, s: 6}, {v: t.time, s: 9}, {v: zwDrvName(r.driverId), s: 9}, {v: zwPlate(r.vehicleId), s: 9}, {v: ZW_SRC[r.src] || r.src || '', s: 9},
-      {v: r.waybillId ? 'na liście' : r.status==='zdany' ? 'na magazynie' : 'u kierowcy', s: 9}, {v: r.handedAt ? zwWhen(r.handedAt) : '', s: 9}, {v: w ? wbNo(w) : '', s: 9}, {v: r.note || '', s: 9}]; });
+      {v: r.waybillId ? 'na liście' : r.status==='zdany' ? 'na magazynie' : r.status==='dom' ? 'Magazyn DOM kierowcy' : 'u kierowcy', s: 9}, {v: r.handedAt ? zwWhen(r.handedAt) : '', s: 9}, {v: w ? wbNo(w) : '', s: 9}, {v: r.note || '', s: 9}]; });
   const blob = xlsxMini({sheets: [{name: 'Zwroty', cols: [6, 26, 28, 12, 13, 24, 12, 10, 14, 20, 15, 30], rows: [H.map(v => ({v, s: 3})), ...data]}]}), a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
@@ -307,7 +312,7 @@ document.addEventListener('change', async e => {
   if (t.dataset.zwPickall!=null){ const free = (S.returns || []).filter(r => r.status==='zdany' && !r.waybillId); zwPick = new Set(t.checked ? free.map(r => r.id) : []); return render(); }
 });
 document.addEventListener('click', async e => {
-  const b = e.target.closest('[data-zw-geo],[data-zw-clx],[data-zw-addwb],[data-zw-newwb],[data-zw-selclear],[data-zw-cam],[data-zw-camstop],[data-zw-torch],[data-zw-del],[data-zw-hand],[data-zw-xlsx],[data-zw-mdel],[data-zw-pickopen],[data-zw-pickclose],[data-zw-attach],[data-zw-detach],[data-zw-specprint]');
+  const b = e.target.closest('[data-zw-geo],[data-zw-clx],[data-zw-addwb],[data-zw-newwb],[data-zw-selclear],[data-zw-cam],[data-zw-camstop],[data-zw-torch],[data-zw-del],[data-zw-hand],[data-zw-xlsx],[data-zw-mdel],[data-zw-pickopen],[data-zw-pickclose],[data-zw-attach],[data-zw-detach],[data-zw-specprint],[data-zd-new],[data-zd-edit],[data-zd-cancel],[data-zd-print],[data-zd-save],[data-zd-discard]');
   if (!b) return;
   const d = b.dataset;
   if (d.zwGeo!=null) return zwLocate(false);
@@ -317,10 +322,13 @@ document.addEventListener('click', async e => {
   if (d.zwTorch!=null){ try { const tr = zwStream.getVideoTracks()[0]; zwTorch = !zwTorch; await tr.applyConstraints({advanced: [{torch: zwTorch}]}); b.textContent = zwTorch ? 'Latarka: wł.' : 'Latarka'; } catch(_){ toast('Latarka niedostępna'); } return; }
   if (d.zwDel){ try { await db.collection('returns').doc(d.zwDel).delete(); toast('Usunięto skan'); render(); } catch(err){ handleWriteErr(err); } return; }
   if (d.zwHand!=null){
-    if (Date.now() - zwHandArm > 5000){ zwHandArm = Date.now(); render(); setTimeout(() => { if (Date.now() - zwHandArm >= 5000) render(); }, 5100); return; }
-    zwHandArm = 0; const open = (S.returns || []).filter(r => r.driverId===myDriverId() && r.status==='u_kierowcy'), at = new Date().toISOString();
-    try { await dbBulkUpdate('returns', open.map(r => r.id), {status: 'zdany', handedAt: at}); toast(`Zdano ${open.length} ${isPlural(open.length, 'zwrot', 'zwroty', 'zwrotów')} na magazyn główny`); zwLast = null; render(); } catch(err){ handleWriteErr(err); render(); }
+    const dom = d.zwHand==='dom' && zwHomeOn();
+    if (dom){ if (Date.now() - zwDomArm > 5000){ zwDomArm = Date.now(); render(); setTimeout(() => { if (Date.now() - zwDomArm >= 5000) render(); }, 5100); return; } zwDomArm = 0; }
+    else { if (Date.now() - zwHandArm > 5000){ zwHandArm = Date.now(); render(); setTimeout(() => { if (Date.now() - zwHandArm >= 5000) render(); }, 5100); return; } zwHandArm = 0; }
+    const open = (S.returns || []).filter(r => r.driverId===myDriverId() && r.status==='u_kierowcy'), at = new Date().toISOString();
+    try { await dbBulkUpdate('returns', open.map(r => r.id), {status: dom ? 'dom' : 'zdany', handedAt: at}); toast(`Zdano ${open.length} ${isPlural(open.length, 'zwrot', 'zwroty', 'zwrotów')} ${dom ? 'na Magazyn DOM' : 'na magazyn główny'}`); zwLast = null; render(); } catch(err){ handleWriteErr(err); render(); }
     return; }
+  if (await zwDomClick(b, d)) return;
   if (!P().manage) return;
   if (d.zwXlsx!=null) return zwExcel(zwFiltered(), `Zwroty_${zwF.from || 'od'}_${zwF.to || 'do'}.xlsx`);
   if (d.zwMdel){ if (b.dataset.armed!=='1'){ b.dataset.armed = '1'; b.classList.add('danger'); b.title = 'Kliknij ponownie, żeby usunąć'; setTimeout(() => { b.dataset.armed = ''; b.classList.remove('danger'); }, 4000); return; }
@@ -336,4 +344,121 @@ document.addEventListener('click', async e => {
     try { await dbBulkUpdate('returns', ids, {waybillId: d.zwAttach}); toast(`Dołączono ${ids.length} ${isPlural(ids.length, 'zwrot', 'zwroty', 'zwrotów')} do listu`); zwPickOpen = false; zwPick = new Set(); render(); } catch(err){ handleWriteErr(err); } return; }
   if (d.zwDetach){ try { await db.collection('returns').doc(d.zwDetach).update({waybillId: null}); toast('Zwrot odłączony – wraca do „na magazynie”'); render(); } catch(err){ handleWriteErr(err); } return; }
   if (d.zwSpecprint) return zwSpecPrint(d.zwSpecprint);
+});
+
+/* ---------- Magazyn DOM: kierowca zdaje zwroty na swój wirtualny magazyn i sam wystawia list przewozowy (migracja 091) ----------
+   Na liście nic się nie zmienia (nadawca, magazyn nadawczy i odbiorca z zapisanych przez kierownika) – DOM to tylko miejsce
+   „odłożenia” zwrotów, z którego kierowca wystawia list. Numeracja wspólna z listami kierownika. */
+const zwHomeOn = () => { if (!zwOn() || !optOn('waybills')) return false; const d = byId('drivers', myDriverId()); return !!(d && d.homeWh && d.active!==false); };
+const zwMyWbs = () => (S.waybills || []).filter(w => me && w.createdBy===me.id).sort((a, b) => (b.year - a.year) || (b.no - a.no));
+function zwDomPanel(mine){
+  const dom = mine.filter(r => r.status==='dom'), wbs = zwMyWbs().slice(0, 15);
+  const wbRow = w => { const n = zwOfWaybill(w.id).length, armed = zwWbCancelArm===w.id, off = w.status==='anulowany';
+    return `<li class="zd-wb${off ? ' muted' : ''}"><div><b>${esc(wbNo(w))}</b> <span class="muted small">${fdate(w.date)}</span> ${wbStatPill(w)}
+        <span class="muted small zd-sub">${esc(w.rName || '')}${w.pallets ? ` · palety: ${w.pallets}` : ''}${n ? ` · zwroty: ${n}` : ''}${w.plate ? ` · ${esc(w.plate)}` : ''}</span></div>
+      ${off ? '' : `<div class="zd-acts"><button type="button" class="small primary" data-zd-print="${esc(w.id)}">${ic('print')}Drukuj / PDF</button>
+        ${w.printedAt ? '' : `<button type="button" class="small ghost" data-zd-edit="${esc(w.id)}">Popraw</button>`}
+        <button type="button" class="small ghost ${armed ? 'danger' : ''}" data-zd-cancel="${esc(w.id)}">${armed ? 'Na pewno anulować?' : 'Anuluj list'}</button></div>`}</li>`; };
+  return `<section class="panel d-card zd"><div class="sec-head"><h3>Magazyn DOM <span class="muted">(${dom.length})</span></h3></div><div class="zw-body">
+      ${dom.length ? `<details class="zd-list"><summary>Zwroty w Twoim Magazynie DOM: <b>${dom.length}</b></summary><ul class="zw-list">${dom.map(r => `<li class="zw-item"><div><b class="zw-code">${esc(r.code)}</b><span class="muted small">${zwClName(r) ? `<b>${esc(zwClName(r))}</b> · ` : ''}${esc(zwWhen(r.scannedAt))}</span></div></li>`).join('')}</ul></details>
+        <button type="button" class="d-main" data-zd-new>${ic('plus')}Wystaw list przewozowy (${dom.length} ${isPlural(dom.length, 'zwrot', 'zwroty', 'zwrotów')})</button>`
+      : '<p class="muted">Brak zwrotów w Magazynie DOM. Zeskanowane zwroty zdasz tu przyciskiem „Zdaj na Magazyn DOM”.</p>'}
+    </div></section>
+    <section class="panel d-card zd"><div class="sec-head"><h3>Moje listy przewozowe</h3></div><div class="zw-body">
+      ${wbs.length ? `<ul class="zd-wbs">${wbs.map(wbRow).join('')}</ul><p class="muted small">List możesz poprawić do czasu wydruku. Anulowanie listu przenosi jego zwroty z powrotem do Magazynu DOM.</p>`
+        : '<p class="muted">Nie wystawiłeś jeszcze żadnego listu.</p>'}</div></section>`;
+}
+function zwDomDraft(w){
+  const last = zwMyWbs().find(x => x.status!=='anulowany'), src = w || last, act = typeof myActive==='function' ? myActive() : null;
+  const sndOpts = zwDomSenders(), recs = S.wbRecipients || [];
+  const sndId = src ? (sndOpts.find(o => o.text.trim()===String(src.sender || '').trim() && o.wh.trim()===String(src.senderWh || '').trim()) || sndOpts.find(o => o.text.trim()===String(src.sender || '').trim()) || {}).id : '';
+  const recId = src && src.recipientId && recs.some(r => r.id===src.recipientId) ? src.recipientId : recs.length===1 ? recs[0].id : '';
+  const it = w && (w.items || [])[0] || {};
+  const domIds = (S.returns || []).filter(r => r.driverId===myDriverId() && r.status==='dom').map(r => r.id);
+  const onIds = w ? zwOfWaybill(w.id).map(r => r.id) : [];
+  return {id: w ? w.id : null, sndId: sndId || '', recId, name: it.name || (last && (last.items || [])[0] && last.items[0].name) || 'ZWROTY', pallets: w ? (w.pallets ?? '') : '',
+    weightKg: w ? (w.weightKg ?? '') : '', vehicleId: w ? (w.vehicleId || '') : (act ? act.vehicleId : ''), departDate: w ? (w.departDate || '') : today(), note: w ? (w.note || '') : '',
+    sel: new Set([...onIds, ...(w ? [] : domIds)]), onIds};
+}
+function zwDomSenders(){
+  const c = wbCfg();
+  return [{id: 'def', name: wbSenderName(c.head), text: c.head, wh: ''}, ...wbSenders().map(s => ({id: s.id, name: s.name, text: wbSndText(s), wh: wbSndWh(s)}))];
+}
+function zwDomEditor(){
+  const d = zwDomEdit, snd = zwDomSenders(), recs = (S.wbRecipients || []).slice().sort((a, b) => String(a.name).localeCompare(b.name, 'pl'));
+  const pool = zwSort((S.returns || []).filter(r => r.driverId===myDriverId() && (r.status==='dom' || d.onIds.includes(r.id)))).reverse();
+  const vs = S.vehicles.filter(v => v.status!=='wycofany').sort((a, b) => String(a.plate).localeCompare(b.plate));
+  const s = snd.find(o => o.id===d.sndId), r = recs.find(x => x.id===d.recId);
+  const allOn = pool.length && pool.every(x => d.sel.has(x.id));
+  return `<div class="section driver zw zd-ed">
+    <div class="bar"><h2>${d.id ? `Popraw list ${esc(wbNo(byId('waybills', d.id) || {}))}` : 'Nowy list przewozowy'}</h2><div class="tools"><button type="button" class="ghost btn small" data-zd-discard>${ic('back')}Wróć</button></div></div>
+    <section class="panel d-card"><div class="zw-body zd-form">
+      <label>Nadawca *<select data-zd-f="sndId"><option value="">— wybierz nadawcę —</option>${snd.map(o => `<option value="${esc(o.id)}" ${o.id===d.sndId ? 'selected' : ''}>${esc(o.name)}${o.wh ? ' · ' + esc(o.wh.split('\n')[0]) : ''}</option>`).join('')}</select></label>
+      ${s ? `<p class="muted small zd-prev">${esc(s.text).replace(/\n/g, '<br>')}${s.wh ? `<br><b>Magazyn nadawczy:</b> ${esc(s.wh).replace(/\n/g, ', ')}` : ''}</p>` : ''}
+      <label>Odbiorca *<select data-zd-f="recId"><option value="">— wybierz odbiorcę —</option>${recs.map(x => `<option value="${esc(x.id)}" ${x.id===d.recId ? 'selected' : ''}>${esc(x.name)}${x.whName ? ' · ' + esc(x.whName) : ''}</option>`).join('')}</select></label>
+      ${r ? `<p class="muted small zd-prev">${esc([r.name, r.address].filter(Boolean).join(', '))}${r.whName || r.whAddress ? `<br><b>Magazyn odbiorczy:</b> ${esc([r.whName, r.whAddress].filter(Boolean).join(', '))}` : ''}</p>` : ''}
+      ${!recs.length ? '<p class="neg small">Kierownik floty nie zapisał jeszcze żadnego odbiorcy – poproś go o dodanie odbiorcy w „Ustawieniach listów”.</p>' : ''}
+      <label>Nazwa / rodzaj towaru *<input data-zd-f="name" value="${esc(d.name)}"></label>
+      <div class="zd-2"><label>Liczba palet *<input type="number" min="0" step="1" inputmode="numeric" data-zd-f="pallets" value="${esc(d.pallets)}"></label>
+        <label>Waga (kg)<input type="number" min="0" step="0.1" inputmode="decimal" data-zd-f="weightKg" value="${esc(d.weightKg)}"></label></div>
+      <div class="zd-2"><label>Nr rej. pojazdu<select data-zd-f="vehicleId"><option value="">— bez pojazdu —</option>${vs.map(v => `<option value="${esc(v.id)}" ${v.id===d.vehicleId ? 'selected' : ''}>${esc(v.plate)}</option>`).join('')}</select></label>
+        <label>Data wyjazdu<input type="date" data-zd-f="departDate" value="${esc(d.departDate)}"></label></div>
+      <label>Uwagi (opcjonalnie)<input data-zd-f="note" value="${esc(d.note)}"></label>
+      <div class="zd-ret"><div class="zd-ret-h"><b>Zwroty na specyfikacji: ${d.sel.size} z ${pool.length}</b>${pool.length ? `<label class="check"><input type="checkbox" data-zd-all ${allOn ? 'checked' : ''}> wszystkie</label>` : ''}</div>
+        ${pool.length ? `<ul class="zw-pick-list">${pool.map(x => `<li><label class="check"><input type="checkbox" data-zd-sel="${esc(x.id)}" ${d.sel.has(x.id) ? 'checked' : ''}><b class="zw-code">${esc(x.code)}</b><span class="muted small">${esc(zwWhen(x.scannedAt))}${zwClName(x) ? ' · ' + esc(zwClName(x)) : ''}</span></label></li>`).join('')}</ul>`
+          : '<p class="muted small">Brak zwrotów w Magazynie DOM – list wystawisz bez specyfikacji zwrotów.</p>'}</div>
+      <p class="warn-t" id="zd-err" hidden></p>
+      <div class="row-act"><button type="button" class="ghost" data-zd-discard>Anuluj</button><button type="button" data-zd-save>${d.id ? 'Zapisz zmiany' : 'Wystaw list'}</button><button type="button" class="primary" data-zd-save="print">${d.id ? 'Zapisz i drukuj' : 'Wystaw i drukuj'}</button></div>
+    </div></section></div>`;
+}
+async function zwDomSave(andPrint){
+  const d = zwDomEdit, err = m => { const e = $('#zd-err'); if (e){ e.textContent = m; e.hidden = false; e.scrollIntoView({block: 'center'}); } };
+  const s = zwDomSenders().find(o => o.id===d.sndId), r = (S.wbRecipients || []).find(x => x.id===d.recId);
+  if (!s) return err('Wybierz nadawcę.');
+  if (!r) return err('Wybierz odbiorcę.');
+  if (!String(d.name || '').trim()) return err('Wpisz nazwę / rodzaj towaru, np. ZWROTY.');
+  const pal = Math.round(Number(d.pallets));
+  if (d.pallets==='' || !(pal >= 0)) return err('Wpisz liczbę palet (0, jeśli bez palet).');
+  const v = d.vehicleId ? byId('vehicles', d.vehicleId) : null;
+  const rec = {rName: r.name || '', rAddress: r.address || '', whName: r.whName || '', whAddress: r.whAddress || ''};
+  const items = [{place: wbPlaceOf(rec), name: String(d.name).trim(), inna: 0, karton: 0, paleta: pal}];
+  const btns = document.querySelectorAll('[data-zd-save]'); btns.forEach(x => { x.disabled = true; });
+  try {
+    const ref = db.collection('waybills').doc(d.id || undefined), base = d.id ? byId('waybills', d.id) : null;
+    const row = {date: base ? base.date : today(), sender: s.text, senderWh: s.wh, recipientId: r.id, rName: r.name, rAddress: r.address || '', rRegon: r.regon || '', rNip: r.nip || '', whName: r.whName || '', whAddress: r.whAddress || '',
+      items, pallets: pal, weightKg: d.weightKg==='' || d.weightKg==null ? null : Number(d.weightKg), vehicleId: d.vehicleId || null, plate: v ? v.plate : '', departDate: d.departDate || null, note: d.note || ''};
+    if (d.id) await ref.update(row); else await ref.set({...row, status: 'wystawiony', printedAt: null, printedBy: null});
+    const at = new Date().toISOString(), add = [...d.sel].filter(id => !d.onIds.includes(id)), drop = d.onIds.filter(id => !d.sel.has(id));
+    if (add.length) await dbBulkUpdate('returns', add, {status: 'zdany', waybillId: ref.id, handedAt: at});
+    if (drop.length) await dbBulkUpdate('returns', drop, {status: 'dom', waybillId: null});
+    const w = byId('waybills', ref.id);
+    toast(d.id ? 'Zapisano zmiany listu' : `Wystawiono list ${w ? wbNo(w) : ''}${d.sel.size ? ` · ${d.sel.size} ${isPlural(d.sel.size, 'zwrot', 'zwroty', 'zwrotów')}` : ''}`);
+    zwDomEdit = null; render(); scrollTo(0, 0);
+    if (andPrint) wbPrint(ref.id);
+  } catch(e){ handleWriteErr(e); btns.forEach(x => { x.disabled = false; }); }
+}
+async function zwDomClick(b, d){
+  if (!zwHomeOn()) return false;
+  if (d.zdCancel==null && zwWbCancelArm){ zwWbCancelArm = null; }
+  if (d.zdNew!=null){ zwDomEdit = zwDomDraft(null); render(); scrollTo(0, 0); return true; }
+  if (d.zdEdit){ const w = byId('waybills', d.zdEdit); if (w && !w.printedAt && w.status!=='anulowany'){ zwDomEdit = zwDomDraft(w); render(); scrollTo(0, 0); } else toast('Wydrukowanego listu nie można poprawić – anuluj go i wystaw nowy.'); return true; }
+  if (d.zdDiscard!=null){ zwDomEdit = null; render(); scrollTo(0, 0); return true; }
+  if (d.zdSave!=null){ await zwDomSave(d.zdSave==='print'); return true; }
+  if (d.zdPrint){ wbPrint(d.zdPrint); return true; }
+  if (d.zdCancel){ if (zwWbCancelArm!==d.zdCancel){ zwWbCancelArm = d.zdCancel; render(); setTimeout(() => { if (zwWbCancelArm===d.zdCancel){ zwWbCancelArm = null; render(); } }, 5000); return true; }
+    zwWbCancelArm = null;
+    try { await db.collection('waybills').doc(d.zdCancel).update({status: 'anulowany'}); await refresh('returns'); toast('List anulowany – zwroty wróciły do Magazynu DOM'); render(); } catch(err){ handleWriteErr(err); }
+    return true; }
+  return false;
+}
+document.addEventListener('input', e => {
+  const t = e.target; if (!zwDomEdit || !t.dataset || !t.dataset.zdF) return;
+  zwDomEdit[t.dataset.zdF] = t.value;
+});
+document.addEventListener('change', e => {
+  const t = e.target; if (!zwDomEdit || !t.dataset) return;
+  if (t.dataset.zdF){ zwDomEdit[t.dataset.zdF] = t.value; if (t.dataset.zdF==='sndId' || t.dataset.zdF==='recId') render(); return; }
+  if (t.dataset.zdSel){ if (t.checked) zwDomEdit.sel.add(t.dataset.zdSel); else zwDomEdit.sel.delete(t.dataset.zdSel); return render(); }
+  if (t.dataset.zdAll!=null){ const pool = (S.returns || []).filter(r => r.driverId===myDriverId() && (r.status==='dom' || zwDomEdit.onIds.includes(r.id)));
+    zwDomEdit.sel = new Set(t.checked ? pool.map(r => r.id) : []); return render(); }
 });

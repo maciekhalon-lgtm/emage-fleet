@@ -22,7 +22,7 @@ const FIELDS = {
   common:    {createdBy:'created_by', createdAt:'created_at', updatedBy:'updated_by', updatedAt:'updated_at'},
   vehicles:  {insPremium:'ins_premium', weightClass:'weight_class', driverId:'driver_id', responsible:'responsible', monthlyLimit:'monthly_limit', consGood:'cons_good', consOk:'cons_ok', policyNo:'policy_no', insurer:'insurer', policyUntil:'policy_until', assistancePhone:'assistance_phone', hasTacho:'has_tacho', tankL:'tank_l', tireSize:'tire_size'},
   blockOverrides: {vehicleId:'vehicle_id'},
-  drivers:   {name:'full_name', licenseExpiry:'license_expiry', medicalExpiry:'medical_expiry', psychExpiry:'psych_expiry'},
+  drivers:   {name:'full_name', licenseExpiry:'license_expiry', medicalExpiry:'medical_expiry', psychExpiry:'psych_expiry', homeWh:'home_wh'},
   crewChanges: {vehicleId:'vehicle_id', bookingId:'booking_id', newBookingId:'new_booking_id', fromDriverId:'from_driver_id', fromCoDriverId:'from_co_driver_id', toDriverId:'to_driver_id'},
   deadlines: {vehicleId:'vehicle_id', kmDue:'km_due', intervalMonths:'interval_months', intervalKm:'interval_km', remindKm:'remind_km', lastDoneKm:'last_done_km', lastDoneDate:'last_done_date'},
   serviceEntries: {vehicleId:'vehicle_id', tiresSet:'tires_set', oilChange:'oil_change', timingChange:'timing_change', deadlineId:'deadline_id', issueIds:'issue_ids', costId:'cost_id', assetId:'storage_path', fileName:'file_name', contentType:'content_type'},
@@ -64,7 +64,7 @@ const FIELDS = {
 /* kolumny, które aplikacja może zapisywać (reszta ustawia baza) */
 const WRITABLE = {
   vehicles:  ['id','plate','make','model','year','vin','fuel','km','driver_id','status','monthly_limit','notes','cons_good','cons_ok','policy_no','insurer','policy_until','assistance_phone','has_tacho','tank_l','weight_class','tires','responsible','tire_size','ins_premium'],
-  drivers:   ['id','full_name','phone','categories','license_expiry','medical_expiry','psych_expiry','active'],
+  drivers:   ['id','full_name','phone','categories','license_expiry','medical_expiry','psych_expiry','active','home_wh'],
   crewChanges: [],
   routes:    ['id','code','name','tacho','loading','active','note','km','color','start_client_id','end_client_id','via','pallets'],
   clients:   ['id','name','address','lat','lng','phone','note'],
@@ -261,7 +261,8 @@ async function refresh(col){
   if (col==='planCalc' && !P().manage){ got[col] = true; return; }
   if (col==='workEvents'){   // karta pracy: wpisy wczytuje widok (kierowca + miesiąc); tu tylko sprawdzamy, czy tabela jest
     const {error} = await sb.from(table).select('id').limit(1); got[col] = true; OPT[col] = !error; S[col] = []; if (typeof wcCache!=='undefined') wcCache.clear(); return; }
-  if ((col==='waybills' || col==='wbRecipients' || col==='kmAssign') && !P().manage){ got[col] = true; return; }   // listy przewozowe – tylko kierownik floty   // koszty planów tras – tylko kierownictwo
+  if ((col==='waybills' || col==='wbRecipients') && !P().manage && !canDrive()){ got[col] = true; return; }   // kierowca z Magazynem DOM widzi swoje listy (baza filtruje – migracja 091)
+  if (col==='kmAssign' && !P().manage){ got[col] = true; return; }   // listy przewozowe – tylko kierownik floty   // koszty planów tras – tylko kierownictwo
   // Supabase oddaje najwyżej 1000 wierszy na zapytanie – pobieramy partiami aż do końca
   const key = col==='settings' ? 'key' : 'id', PAGE = 1000, data = [];
   for (let from = 0; ; from += PAGE){

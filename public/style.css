@@ -2413,3 +2413,18 @@ body:has(#env-bar) .dm-tools{top:calc(86px + var(--sat))}
 .zt-sign{display:grid;grid-template-columns:1fr 1fr;gap:10mm;margin-top:14mm}
 .zt-sign div{border-top:1px solid #111;padding-top:2mm;text-align:center;font-size:11px}
 .zt-next{font-size:14px;font-weight:500;margin-left:8px}
+/* Magazyn DOM kierowcy */
+.zd .zd-list summary{cursor:pointer;padding:4px 0}
+.zd-wbs{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.zd-wb{display:grid;gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}
+.zd-wb:last-child{border-bottom:0}
+.zd-sub{display:block}
+.zd-acts{display:flex;flex-wrap:wrap;gap:6px}
+.zd-form{display:grid;gap:12px}
+.zd-form label{display:grid;gap:4px}
+.zd-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.zd-prev{margin:-6px 0 0;padding:8px 10px;background:var(--sunk);border-radius:var(--r-sm)}
+.zd-ret{border:1px solid var(--line);border-radius:var(--r-sm);padding:10px}
+.zd-ret-h{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+.zd-ret .zw-pick-list{max-height:320px;overflow:auto}
+@media (max-width:480px){.zd-2{grid-template-columns:1fr}}

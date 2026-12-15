@@ -112,6 +112,7 @@ async function wbPrint(id){
 }
 
 /* ---------- widok ---------- */
+const wbByDriver = w => { const m = w.createdBy && (S.members || []).find(x => x.id===w.createdBy); return m && m.role==='kierowca' ? pName(w.createdBy) : ''; };
 const wbStat = w => w.status==='anulowany' ? 'anulowany' : w.printedAt ? 'wydrukowany' : 'do druku';
 const wbStatPill = w => ({anulowany: '<span class="pill">anulowany</span>', wydrukowany: '<span class="pill ok">wydrukowany</span>', 'do druku': '<span class="pill warn">do druku</span>'})[wbStat(w)];
 function viewWaybills(){
@@ -135,7 +136,8 @@ function viewWaybills(){
   const acts = w => `<span class="wb-acts"><button type="button" class="small ghost" data-wb-print="${esc(w.id)}" title="Drukuj list ${esc(wbNo(w))}" aria-label="Drukuj">${ic('print')}</button><button type="button" class="small ghost" data-wb-copy="${esc(w.id)}" title="Kopiuj jako nowy list" aria-label="Kopiuj">${ic('copy')}</button></span>`;
   const shown = list.slice(0, 400);
   const rows = shown.map(w => { const t = wbTot(w.items || []), v = w.vehicleId ? byId('vehicles', w.vehicleId) : null;
-    return `<tr class="click${w.status==='anulowany' ? ' muted' : ''}" data-wb-open="${esc(w.id)}"><td class="num"><b>${esc(wbNo(w))}</b></td><td class="num">${fdate(w.date)}</td>
+    const byDrv = wbByDriver(w);
+    return `<tr class="click${w.status==='anulowany' ? ' muted' : ''}" data-wb-open="${esc(w.id)}"><td class="num"><b>${esc(wbNo(w))}</b>${byDrv ? `<span class="sub" title="List wystawił kierowca (Magazyn DOM)">wyst.: ${esc(byDrv)}</span>` : ''}</td><td class="num">${fdate(w.date)}</td>
       <td><b>${esc(w.rName || '')}</b>${w.whName ? `<span class="sub">${esc(w.whName)}</span>` : ''}</td>
       <td>${esc((w.items || []).map(it => it.name).filter(Boolean).join(', '))}</td>
       <td class="r num">${t.paleta || ''}</td><td class="r num">${esc(wbFmtKg(w.weightKg))}</td><td>${esc(w.plate || (v && v.plate) || '')}</td>
@@ -187,6 +189,7 @@ function wbPreview(w){
       <button class="ghost" data-wb-copy="${esc(w.id)}">Kopiuj jako nowy</button>
       ${w.status!=='anulowany' ? `<button class="${armed ? 'danger armed' : 'danger'}" data-wb-cancel="${esc(w.id)}">${armed ? 'Na pewno anulować?' : 'Anuluj list'}</button>` : `<button class="ghost" data-wb-restore="${esc(w.id)}">Przywróć</button>`}
       <button class="primary" data-wb-print="${esc(w.id)}">Drukuj / PDF</button></div></div>
+    ${wbByDriver(w) ? `<p class="muted small">List wystawił kierowca: <b>${esc(wbByDriver(w))}</b> (Magazyn DOM).</p>` : ''}
     ${w.printedAt ? `<p class="muted small">Ostatni wydruk: ${fdate(String(w.printedAt).slice(0, 10))} ${String(new Date(w.printedAt).toLocaleTimeString('pl-PL', {hour: '2-digit', minute: '2-digit'}))}${w.printedBy ? ` · ${esc(w.printedBy)}` : ''}</p>` : ''}
     <div class="wb-paper">${wbDocHtml(w, me && (me.full_name || me.email))}</div>
     ${typeof trPanel==='function' ? trPanel(w) : ''}

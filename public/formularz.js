@@ -47,6 +47,7 @@ const FORMS = {
     {k:'medicalExpiry',l:'Badania lekarskie do',t:'date'},
     {k:'psychExpiry',l:'Badania psychologiczne do',t:'date'},
     {k:'active',l:'Aktywny – może przejmować auta (odznacz, gdy kierowca już nie jeździ)',t:'check'},
+    ...(typeof zwOn==='function' && zwOn() && optOn('waybills') ? [{k:'homeWh',l:'Magazyn DOM – kierowca może zdawać zwroty na swój Magazyn DOM i sam wystawiać listy przewozowe',t:'check'}] : []),
   ]},
   deadlines: { title:['Nowy termin','Edytuj termin'], fields: () => [
     {k:'vehicleId',l:'Pojazd',t:'select',o:vehOpts(),req:1,full:1},
