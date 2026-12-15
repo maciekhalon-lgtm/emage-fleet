@@ -57,6 +57,7 @@ function openHandover(id, kind, vehicleId){
   const where = kind==='return' ? `<div class="field full ho-where" id="ho-where"><span class="label">Gdzie zdajesz auto?</span>
       <div class="ho-where-b"><button type="button" class="ho-pl" data-ho-place="baza">${ic('truck')}<b>Na bazę</b><span>auto wraca na bazę firmy</span></button>
       <button type="button" class="ho-pl" data-ho-place="straszyn">${ic('pin')}<b>Straszyn</b><span>auto zostaje w Straszynie</span></button>
+      <button type="button" class="ho-pl" data-ho-place="kopytkowo">${ic('pin')}<b>Citronex Kopytkowo</b><span>auto zostaje w Citronex Kopytkowo</span></button>
       <button type="button" class="ho-pl" data-ho-place="dom">${ic('home')}<b>Pod dom</b><span>auto zostaje pod Twoim domem</span></button></div></div>` : '';
   $('#dlg-body').innerHTML = where + `<div class="ho-rest" ${kind==='return' ? 'hidden' : ''}>
     <div class="field full"><span class="ho-car">${plate(v.plate)} <b>${esc(v.make)} ${esc(v.model)}</b></span>
@@ -86,7 +87,7 @@ document.addEventListener('click', e => {
   if (t.dataset.hoReplace!==undefined){ $('#ho-where').hidden = false; $('.ho-rest').hidden = true; $('#dlg-save').hidden = true; return; }
   editing.place = t.dataset.hoPlace; editing.home = editing.place==='dom';
   $('#ho-where').hidden = true; $('.ho-rest').hidden = false; $('#dlg-save').hidden = false;
-  const PL = {baza: ['Zdaj na bazę', 'Na bazę', 'ok'], dom: ['Zdaj pod domem', 'Pod domem', 'info'], straszyn: ['Zdaj w Straszynie', 'Straszyn', 'ok']}[editing.place] || ['Zdaj na bazę', 'Na bazę', 'ok'];
+  const PL = {baza: ['Zdaj na bazę', 'Na bazę', 'ok'], dom: ['Zdaj pod domem', 'Pod domem', 'info'], straszyn: ['Zdaj w Straszynie', 'Straszyn', 'ok'], kopytkowo: ['Zdaj w Citronex Kopytkowo', 'Citronex Kopytkowo', 'ok']}[editing.place] || ['Zdaj na bazę', 'Na bazę', 'ok'];
   $('#dlg-save').textContent = PL[0];
   let tag = $('#ho-where-tag'); if (!tag){ tag = document.createElement('div'); tag.id = 'ho-where-tag'; tag.className = 'field full'; $('.ho-rest').prepend(tag); }
   tag.innerHTML = `<span class="pill ${PL[2]}">${PL[1]}</span> <button type="button" class="small ghost" data-ho-replace>zmień</button>`;
@@ -131,7 +132,7 @@ async function saveHandover({id, kind, vehicleId, minKm, items}){
   const kmV = Number(String($('#ho-km').value).replace(',','.'));
   if (!kmV){ $('#ho-km').focus(); return warn('Wpisz aktualny stan licznika – to pole jest obowiązkowe.'); }
   // licznik kierowcy = tylko kontrola: podejrzany stan ostrzega raz, drugie kliknięcie zapisuje (nie blokuje przejęcia / zdania)
-  { const chk = odoInputCheck(kmV, minKm); if (chk && chk.hard){ $('#ho-km').focus(); return warn(chk.hard); }
+  { const chk = odoInputCheck(kmV, minKm, vehicleId); if (chk && chk.hard){ $('#ho-km').focus(); return warn(chk.hard); }
     if (chk && chk.soft && kmV < minKm && w.dataset.low!==String(kmV)){ w.dataset.low = String(kmV); $('#ho-km').focus(); return warn(chk.soft); }
     if (chk && chk.soft && kmV >= minKm && kmV - minKm <= 2000 && w.dataset.odd!==String(kmV)){ w.dataset.odd = String(kmV); $('#ho-km').focus(); return warn(chk.soft); } }
   // zdanie: licznik taki sam jak przy przejęciu – zwykle przepisany stan z przejęcia; podpowiedź z GPS
@@ -187,7 +188,7 @@ async function saveHandover({id, kind, vehicleId, minKm, items}){
     const bk = byId('bookings', bid) || {};
     const partner = coDriverId ? dName(coDriverId) : (bk.coDriverId ? dName(crewOf(bk).find(d => d!==myDriverId()) || bk.coDriverId) : '');
     if (partner) return toast(kind==='pickup' ? `Przejęto auto – ${partner} musi potwierdzić przejęcie u siebie` : `Zdano pojazd – ${partner} musi potwierdzić zdanie u siebie`);
-    toast(kind==='pickup' ? (issues.length ? `Przejęto auto · zgłoszono ${issues.length} ${isPlural(issues.length,'usterkę','usterki','usterek')}` : 'Przejęto auto – szerokiej drogi!') : (issues.length ? 'Zdano pojazd i zgłoszono usterkę' : (bk.pickup && bk.pickup.km && kmV > bk.pickup.km ? `Zdano pojazd${home ? ' (pod domem)' : place==='straszyn' ? ' (Straszyn)' : ''} – przejechane ${new Intl.NumberFormat('pl-PL').format(kmV - bk.pickup.km)} km. Dziękujemy!` : `Zdano pojazd${home ? ' – zostaje pod Twoim domem' : place==='straszyn' ? ' w Straszynie' : ''} – dziękujemy`)));
+    toast(kind==='pickup' ? (issues.length ? `Przejęto auto · zgłoszono ${issues.length} ${isPlural(issues.length,'usterkę','usterki','usterek')}` : 'Przejęto auto – szerokiej drogi!') : (issues.length ? 'Zdano pojazd i zgłoszono usterkę' : (bk.pickup && bk.pickup.km && kmV > bk.pickup.km ? `Zdano pojazd${home ? ' (pod domem)' : place==='straszyn' ? ' (Straszyn)' : place==='kopytkowo' ? ' (Citronex Kopytkowo)' : ''} – przejechane ${new Intl.NumberFormat('pl-PL').format(kmV - bk.pickup.km)} km. Dziękujemy!` : `Zdano pojazd${home ? ' – zostaje pod Twoim domem' : place==='straszyn' ? ' w Straszynie' : place==='kopytkowo' ? ' w Citronex Kopytkowo' : ''} – dziękujemy`)));
   } catch(err){ handleWriteErr(err); }
   finally { btn.disabled = false; }
 }

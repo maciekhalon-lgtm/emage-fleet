@@ -453,7 +453,7 @@ $('#dialog').addEventListener('submit', async e => {
       const w = $('#dlg-warn');
       if (!data.odometer){ w.textContent = 'Przy tankowaniu wpisz stan licznika – bez niego nie policzymy kilometrów ani spalania.'; w.hidden = false; $('#f-costs-odometer').focus(); return; }
       if (!data.liters){ w.textContent = 'Wpisz ilość zatankowanego paliwa (l) lub energii (kWh).'; w.hidden = false; $('#f-costs-liters').focus(); return; }
-      const chk = odoInputCheck(data.odometer, lastRealKm(data.vehicleId, data.date, id));
+      const chk = odoInputCheck(data.odometer, lastRealKm(data.vehicleId, data.date, id), data.vehicleId);
       if (chk && chk.hard){ w.textContent = chk.hard; w.hidden = false; $('#f-costs-odometer').focus(); return; }
       if (chk && chk.soft && w.dataset.big!==String(data.odometer)){ w.dataset.big = String(data.odometer); w.textContent = chk.soft; w.hidden = false; return; }
     }

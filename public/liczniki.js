@@ -103,7 +103,7 @@ document.addEventListener('click', e => {
 
 /* ---------- walidacja licznika wpisywanego przez kierowcę ---------- */
 /* Zwraca błąd (nie da się zapisać) albo ostrzeżenie {soft} o dużym skoku. last – ostatni prawdziwy licznik auta. */
-function odoInputCheck(odo, last){
+function odoInputCheck(odo, last, vid){
   /* licznik wpisany przez kierowcę to tylko kontrola (rzeczywisty przebieg bierzemy z GPS) – nigdy nie blokuje zapisu:
      podejrzany stan = ostrzeżenie, drugie kliknięcie „Zapisz” zapisuje, a rozbieżność widać w Kontroli liczników */
   const n = Math.round(Number(odo)), nf = x => new Intl.NumberFormat('pl-PL').format(x), again = ' Jeśli licznik na desce rozdzielczej się zgadza – kliknij jeszcze raz „Zapisz”.';
@@ -111,6 +111,15 @@ function odoInputCheck(odo, last){
   if (last >= 1000 && n < 1000) return {soft: `Wpisz pełny stan licznika z deski rozdzielczej (ostatni zapis: ${nf(last)} km).` + again};
   if (/^(\d)\1+$/.test(String(n)) && !(n >= last && n - last <= 2000)) return {soft: `Licznik ${nf(n)} km wygląda na wpisany „z głowy”. Sprawdź stan na desce rozdzielczej (ostatni zapis: ${nf(last)} km).` + again};
   if (last && n < last) return {soft: `Stan licznika ${nf(n)} km jest niższy niż ostatni zapis (${nf(last)} km).` + again};
+  // dużo więcej niż ostatni zapis (> 3000 km) i GPS tego nie potwierdza – prawie zawsze literówka (np. dodatkowe zero): blokada dla kierowcy
+  if (last && n - last > 3000){
+    const g = vid ? (S.gpsOdometer || []).filter(x => x.vehicleId===vid && Number(x.km) > 0).sort((a, b) => a.day < b.day ? 1 : -1)[0] : null;
+    const est = g ? Math.round(Number(g.km) + ((typeof gpsAtIdx==='function' ? gpsAtIdx().off.get(vid) : 0) || 0)) : null;
+    if (!(est && Math.abs(n - est) <= 500)){
+      const msg = `Sprawdź licznik – wpisujesz ${nf(n)} km, a ostatni zapis to ${nf(last)} km${est ? `, według GPS auto ma ok. ${nf(est)} km` : ''} (różnica ${nf(n - (est || last))} km). Najpewniej to literówka, np. dodatkowe zero – popraw stan licznika.`;
+      return P().manage ? {soft: msg + ' Jeśli na pewno się zgadza – kliknij jeszcze raz „Zapisz”.'} : {hard: msg};
+    }
+  }
   if (last && n - last > 2000) return {soft: `To ${nf(n - last)} km więcej niż ostatni zapis (${nf(last)} km). Jeśli to prawda, kliknij jeszcze raz „Zapisz”.`};
   return null;
 }
