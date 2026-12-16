@@ -2458,3 +2458,9 @@ main > .panel + .panel, .fold .panel + .panel, .panel + .panel.fold{margin-top:1
 .mt-card.done{opacity:.75}
 .mt-card.done .mt-plain{flex:1;min-width:0}
 .mt-done-acts{display:flex;gap:4px;flex:none}
+/* Pojazdy: sortowanie */
+.th-sort{background:none;border:0;padding:0;margin:0;font:inherit;color:inherit;text-transform:inherit;letter-spacing:inherit;cursor:pointer;min-height:0;white-space:nowrap}
+.th-sort:hover,.th-sort.on{color:var(--ink)}
+.veh-sortbar{display:flex;justify-content:flex-end;margin:8px 0 -4px}
+.veh-sortbar label{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.veh-sortbar select{width:auto;min-height:34px;padding:4px 30px 4px 10px;font-size:13px}

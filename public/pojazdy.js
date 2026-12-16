@@ -20,7 +20,7 @@ function viewVehicles(){
   const base = S.vehicles.filter(v => !ql || [v.plate,v.make,v.model,v.vin,respNames(v)].join(' ').toLowerCase().includes(ql));
   const chips = `<div class="pb-quick" style="margin-top:4px">${Object.entries(F).filter(([k, [, fn]]) => (k!=='off' && k!=='plan') || base.some(fn)).map(([k, [l, fn]]) => { const n = base.filter(fn).length;
     return `<button class="small ${vehFilter===k ? 'primary' : ''}" data-vf="${k}">${l} <span class="count ${k==='att' && n ? 'bad' : ''}">${n}</span></button>`; }).join('')}</div>`;
-  const list = base.filter(F[vehFilter][1]).sort((a,b) => String(a.plate).localeCompare(b.plate));
+  const list = vehSorted(base.filter(F[vehFilter][1]));
   const rows = list.map(v => {
     const st = vehicleState(v); const nd = nextDeadline(v.id); const ds = nd && dlState(nd); const sk = svcKm(v.id), m30 = typeof odoRange==='function' ? odoRange(v.id, addDays(today(), -29), today()) : null;
     return `<tr class="click" data-card="${esc(v.id)}" tabindex="0" title="Otwórz kartę pojazdu">
@@ -29,9 +29,34 @@ function viewVehicles(){
       <td class="vt-dl">${nd?`<span class="pill ${ds.cls}">${esc(nd.type)}</span><span class="sub num">${esc(ds.txt)}</span>`:'<span class="muted">brak terminów</span>'}</td>
       <td class="r vt-c">${sk && sk.km ? `<b class="num">${km(sk.km)}</b><span class="sub">${sk.gps ? 'GPS' : 'z wpisów'}${m30 && m30.km > 0 ? ` · ${new Intl.NumberFormat('pl-PL').format(Math.round(m30.km))} km / 30 dni` : ''}</span>` : '<span class="muted">—</span>'}</td>
     </tr>`; }).join('');
-  return head + chips + `<div class="panel tablewrap veh-tbl"><table><thead><tr><th>Auto</th><th>Status</th><th>Najbliższy termin</th><th class="r">Przebieg</th></tr></thead><tbody>${rows || `<tr><td colspan="4" class="muted">Brak pojazdów${q ? ` pasujących do „${esc(q)}”` : ' w tym filtrze'}.</td></tr>`}</tbody></table></div>`;
+  return head + chips + vehSortBar() + `<div class="panel tablewrap veh-tbl"><table><thead><tr>${vehTh('plate', 'Auto')}${vehTh('status', 'Status')}${vehTh('dl', 'Najbliższy termin')}${vehTh('km', 'Przebieg', 'r')}</tr></thead><tbody>${rows || `<tr><td colspan="4" class="muted">Brak pojazdów${q ? ` pasujących do „${esc(q)}”` : ' w tym filtrze'}.</td></tr>`}</tbody></table></div>`;
 }
 let vehFilter = 'all';
+/* sortowanie listy pojazdów (zapamiętane w przeglądarce): klik w nagłówek kolumny albo wybór z listy; drugi klik odwraca kolejność */
+const VEH_SORTS = {plate: 'Rejestracja', status: 'Status', dl: 'Najbliższy termin', km: 'Przebieg', km30: 'Km w ostatnich 30 dniach'};
+let vehSort = (() => { try { const v = JSON.parse(localStorage.getItem('veh-sort') || 'null'); if (v && VEH_SORTS[v.k]) return v; } catch(_){} return {k: 'plate', dir: 1}; })();
+function vehSetSort(k, dir){ vehSort = {k, dir: dir ?? (vehSort.k===k ? -vehSort.dir : (k==='km' || k==='km30' ? -1 : 1))}; try { localStorage.setItem('veh-sort', JSON.stringify(vehSort)); } catch(_){} render(); }
+function vehSortVal(v, k){
+  if (k==='plate') return String(v.plate || '');
+  if (k==='status') return vehicleState(v).txt || '';
+  if (k==='dl'){ const nd = nextDeadline(v.id); return nd ? String(nd.date || '9999-12-31') : '9999-12-31'; }
+  if (k==='km'){ const sk = svcKm(v.id); return sk && sk.km ? Number(sk.km) : Number(v.km) || 0; }
+  if (k==='km30'){ const m = typeof odoRange==='function' ? odoRange(v.id, addDays(today(), -29), today()) : null; return m && m.km > 0 ? m.km : 0; }
+  return '';
+}
+function vehSorted(list){
+  const {k, dir} = vehSort, cache = new Map(list.map(v => [v.id, vehSortVal(v, k)]));
+  return list.slice().sort((a, b) => { const x = cache.get(a.id), y = cache.get(b.id);
+    const c = typeof x==='number' && typeof y==='number' ? x - y : String(x).localeCompare(String(y), 'pl', {numeric: true});
+    return (c || String(a.plate).localeCompare(String(b.plate))) * (c ? dir : 1); });
+}
+const vehTh = (k, label, cls) => `<th class="${cls || ''}"><button type="button" class="th-sort ${vehSort.k===k ? 'on' : ''}" data-vsort="${k}" title="Sortuj: ${esc(VEH_SORTS[k])}">${label}${vehSort.k===k ? (vehSort.dir > 0 ? ' ▲' : ' ▼') : ''}</button></th>`;
+function vehSortBar(){
+  const dirTxt = k => k==='plate' || k==='status' ? ['A → Z', 'Z → A'] : k==='dl' ? ['najbliższe najpierw', 'najdalsze najpierw'] : ['od najmniejszego', 'od największego'];
+  return `<div class="veh-sortbar"><label>Sortuj<select data-vsort-sel>${Object.entries(VEH_SORTS).map(([k, l]) => [1, -1].map(d => `<option value="${k}:${d}" ${vehSort.k===k && vehSort.dir===d ? 'selected' : ''}>${l} – ${dirTxt(k)[d > 0 ? 0 : 1]}</option>`).join('')).join('')}</select></label></div>`;
+}
+document.addEventListener('click', e => { const t = e.target.closest('[data-vsort]'); if (t) vehSetSort(t.dataset.vsort); });
+document.addEventListener('change', e => { const t = e.target; if (t.dataset && 'vsortSel' in t.dataset){ const [k, d] = t.value.split(':'); vehSetSort(k, Number(d)); } });
 document.addEventListener('click', e => { const t = e.target.closest('[data-vf]'); if (!t) return; vehFilter = t.dataset.vf; render(); });
 
 /* Lista floty do Excela (np. dla ubezpieczyciela lub księgowości): dane auta, polisa, najbliższe terminy, przebieg, kto jeździ */
