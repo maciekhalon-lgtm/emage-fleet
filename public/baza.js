@@ -324,12 +324,18 @@ const OPT = {transportOrders: false, parts: false, partMoves: false, palletMoves
 const optOn = col => !!OPT[col];
 /* od migracji 063 wyliczenia kosztów planów są w osobnej tabeli (tylko kierownictwo) – w pamięci dalej jako plan.calc */
 function mergePlanCalc(){ S.routePlans.forEach(p => { const c = S.planCalc.find(x => x.id===p.id); p.calc = c && c.calc || {}; }); }
+/* przebiegi z GPS dla kontroli licznika u kierowcy (kierownik ma pełne odczyty gpsOdometer) – migracja 092 */
+async function refreshGpsEst(){
+  if (P().manage) return;
+  try { const {data, error} = await sb.rpc('odo_gps_all'); if (error) return; S.gpsEst = new Map((data || []).map(r => [r.vehicle_id, {km: Number(r.km), day: r.day}])); } catch(_){}
+}
 async function loadAll(){
   db = dbApi;
   setSync('', 'Wczytywanie danych…');
   const cols = [...COLS, ...(P().manage ? ['members'] : [])];
   await Promise.all([...cols.map(refresh), refreshNames(), refreshLog()]);
   if (P().costs==='own') await refreshFuelAll();
+  refreshGpsEst();
   dbState = 'live'; setSync('live', 'Dane na żywo');
   if (typeof saveSnapshot==='function'){ saveSnapshot(); processQueue(); }
   if (channel) sb.removeChannel(channel);

@@ -62,7 +62,7 @@ function openHandover(id, kind, vehicleId){
   $('#dlg-body').innerHTML = where + `<div class="ho-rest" ${kind==='return' ? 'hidden' : ''}>
     <div class="field full"><span class="ho-car">${plate(v.plate)} <b>${esc(v.make)} ${esc(v.model)}</b></span>
       ${b ? `<span class="muted">${esc(dName(b.driverId))} · ${fdate(b.from)}${b.to!==b.from?'–'+fdate(b.to):''}${b.purpose?' · '+esc(b.purpose):''}</span>` : '<span class="muted">Auto na dzisiejszy dzień pracy</span>'}</div>
-    <div class="field"><label for="ho-km">Stan licznika (km) *</label><input id="ho-km" type="number" inputmode="numeric" min="1" placeholder="${minKm ? 'co najmniej '+new Intl.NumberFormat('pl-PL').format(minKm) : ''}" required><span class="muted small">Ostatni zapis: ${km(minKm)}</span>${hoGpsHint(kind, vid, minKm)}</div>
+    <div class="field"><label for="ho-km">Stan licznika (km) *</label><input id="ho-km" type="number" inputmode="numeric" min="1" placeholder="${hoKmHint(vid, minKm)}" required><span class="muted small">${hoBadLast(vid, minKm) ? `Według GPS ok. ${km(hoBadLast(vid, minKm))} – ostatni zapis w systemie (${km(minKm)}) jest błędny, wpisz stan z deski rozdzielczej` : `Ostatni zapis: ${km(minKm)}`}</span>${hoGpsHint(kind, vid, minKm)}</div>
     ${kind==='pickup' && S.routes.some(r => r.active!==false) ? `<div class="field full"><label for="ho-route">Trasa</label>${routeSelect('ho-route', b && b.routeId)}${b && b.routeId ? '<span class="muted small">Podpowiedziana przez kierownika – możesz zmienić.</span>' : ''}</div>` : ''}
     ${kind==='pickup' ? (modOn('obsada') ? crewField(b ? b.driverId : myDriverId(), b && b.coDriverId) : '') : (b && b.coDriverId ? `<div class="field full"><span class="pill info">Podwójna obsada: ${esc(crewName(b))}</span><span class="muted small">Zdanie musi potwierdzić drugi kierowca – do tego czasu auto czeka.</span></div>` : '')}
     ${ev ? '' : `<div class="field full ho-fuel"><span class="label">Bak ${kind==='pickup' ? 'przy przejęciu' : 'przy zdaniu'} *</span>
@@ -278,6 +278,9 @@ function hoGpsEst(vid){
   const g = (S.gpsOdometer || []).filter(x => x.vehicleId===vid && Number(x.km) > 0).sort((a, b) => a.day < b.day ? 1 : -1)[0];
   return g ? Math.round(Number(g.km) + ((typeof gpsAtIdx==='function' ? gpsAtIdx().off.get(vid) : 0) || 0)) : null;
 }
+/* ostatni zapis licznika odbiega od GPS o > 3000 km (literówka w systemie) – zwraca przebieg z GPS, żeby nie podpowiadać złej liczby */
+function hoBadLast(vid, minKm){ const est = typeof odoGpsEst==='function' ? odoGpsEst(vid) : null; return est && minKm && Math.abs(minKm - est) > 3000 ? est : null; }
+function hoKmHint(vid, minKm){ const bad = hoBadLast(vid, minKm); return bad ? 'według GPS ok. ' + new Intl.NumberFormat('pl-PL').format(bad) : minKm ? 'co najmniej ' + new Intl.NumberFormat('pl-PL').format(minKm) : ''; }
 function hoGpsHint(kind, vid, minKm){
   if (kind!=='return' || !P().manage) return '';
   const est = hoGpsEst(vid);
