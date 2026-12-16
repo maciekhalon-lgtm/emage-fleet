@@ -103,6 +103,7 @@ function attentionItems(serviceOnly){
       if (pr) out.push({w:3, html: attRow('info', '', `${pr} ${isPlural(pr,'zmiana danych','zmiany danych','zmian danych')} do akceptacji`, 'np. nowy numer telefonu kierowcy', `<button class="small" data-go="uzytkownicy">Sprawdź</button>`)});
       if (pu) out.push({w:0.5, html: attRow('warn', '', `${pu} ${isPlural(pu,'nowe konto','nowe konta','nowych kont')} do zatwierdzenia`, 'nadaj rolę w Użytkownikach', `<button class="small" data-go="uzytkownicy">Zatwierdź</button>`)});
     }
+    if (P().manage && flaggedCosts().length > 1) out.push({w: 0.9, html: attRow('warn', '', `${flaggedCosts().length} ${isPlural(flaggedCosts().length, 'tankowanie', 'tankowania', 'tankowań')} do wyjaśnienia`, 'jeśli wszystkie są w porządku – zaakceptuj je jednym kliknięciem', flagAllBtn(flaggedCosts().length))});
     if (P().manage) flaggedCosts().slice(0, 6).forEach(c => out.push({w: c.flagState==='explain' ? 3 : 1, html: flagRow(c, true)}));
     if (flaggedCosts().length > 6) out.push({w:3, html: attRow('warn', '', `i ${flaggedCosts().length - 6} innych tankowań do wyjaśnienia`, 'pełna lista w Paliwo → Spalanie', `<button class="small" data-go="spalanie">Pokaż</button>`)});
     if (P().manage && typeof noDriverDays==='function'){   // GPS: auto jeździło, a nikt go nie miał w aplikacji (ostatnie 3 pełne dni)

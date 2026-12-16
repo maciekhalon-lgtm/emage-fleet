@@ -55,7 +55,7 @@ function flagRow(c, compact, noAct){
 function flagsPanel(){
   if (!P().service) return '';
   const list = flaggedCosts(); if (!list.length) return '';
-  return `<div class="panel confirms"><div class="sec-head"><h3>Tankowania do wyjaśnienia</h3><span class="pill warn">${list.length}</span></div><div class="att">${list.map(c => flagRow(c)).join('')}</div></div>`;
+  return `<div class="panel confirms"><div class="sec-head"><h3>Tankowania do wyjaśnienia</h3><span class="pill warn">${list.length}</span>${P().manage && list.length > 1 ? flagAllBtn(list.length) : ''}</div><div class="att">${list.map(c => flagRow(c)).join('')}</div></div>`;
 }
 function openFlagAsk(id){
   const c = byId('costs', id); if (!c) return;
@@ -69,6 +69,16 @@ function openFlagAsk(id){
   $('#dlg-save').textContent = 'Wyślij pytanie';
   $('#dlg-del').hidden = true;
   $('#scrim').hidden = false;
+}
+/* „Akceptuję wszystkie” – jednym kliknięciem (z potwierdzeniem drugim kliknięciem) wszystkie tankowania z listy do wyjaśnienia */
+let flagAllArm = 0;
+const flagAllBtn = n => { const armed = Date.now() - flagAllArm < 5000;
+  return `<button type="button" class="small ${armed ? 'warn' : 'primary'}" data-flag-all title="Wszystkie tankowania z listy są w porządku – flagi znikną">${ic('check')}${armed ? `Na pewno? Akceptuję ${n}` : `Akceptuję wszystkie (${n})`}</button>`; };
+async function flagAllOk(){
+  const ids = flaggedCosts().map(c => c.id); if (!ids.length) return;
+  if (Date.now() - flagAllArm > 5000){ flagAllArm = Date.now(); render(); setTimeout(() => { if (Date.now() - flagAllArm >= 5000) render(); }, 5100); return; }
+  flagAllArm = 0;
+  try { await dbBulkUpdate('costs', ids, {flagState: 'ok'}); toast(`Zaakceptowano ${ids.length} ${isPlural(ids.length, 'tankowanie', 'tankowania', 'tankowań')}`); render(); } catch(err){ handleWriteErr(err); render(); }
 }
 async function flagOk(id){
   try { await db.collection('costs').doc(id).update({flagState:'ok'}); toast('Zaakceptowano tankowanie'); } catch(err){ handleWriteErr(err); }
@@ -206,8 +216,9 @@ async function copyWeek(src){
 }
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-override],[data-flag-ok],[data-flag-ask],[data-flag-dup],[data-explain],[data-sched],[data-action="copy-week"]');
+  const t = e.target.closest('[data-override],[data-flag-ok],[data-flag-ask],[data-flag-dup],[data-flag-all],[data-explain],[data-sched],[data-action="copy-week"]');
   if (!t || t.closest('#dialog')) return;
+  if ('flagAll' in t.dataset) return P().manage ? flagAllOk() : null;
   if (t.dataset.flagDup) return flagDupDel(t, t.dataset.flagDup);
   if (t.dataset.override) return openOverride(t.dataset.override);
   if (t.dataset.flagOk) return flagOk(t.dataset.flagOk);
