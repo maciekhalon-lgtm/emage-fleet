@@ -29,7 +29,7 @@ const FIELDS = {
   loadings:  {routeId:'route_id', driverId:'driver_id', loadDate:'load_date', forDate:'for_date'},
   routeStops: {routeId:'route_id', timeFrom:'time_from', clientId:'client_id'},
   routes:    {startClientId:'start_client_id', endClientId:'end_client_id'},
-  routePlans: {startClientId:'start_client_id', endClientId:'end_client_id', routeId:'route_id'},
+  routePlans: {startClientId:'start_client_id', endClientId:'end_client_id', routeId:'route_id', doneAt:'done_at'},
   fleetCosts: {},
   workshops: {},
   visits: {vehicleId:'vehicle_id', workshopId:'workshop_id', deadlineId:'deadline_id', issueId:'issue_id'},
@@ -68,7 +68,7 @@ const WRITABLE = {
   crewChanges: [],
   routes:    ['id','code','name','tacho','loading','active','note','km','color','start_client_id','end_client_id','via','pallets'],
   clients:   ['id','name','address','lat','lng','phone','note'],
-  routePlans: ['id','name','color','start_client_id','end_client_id','stops','via','route_id','note','calc'],
+  routePlans: ['id','name','color','start_client_id','end_client_id','stops','via','route_id','note','calc','done_at'],
   planCalc:  ['id','calc'],
   blockOverrides: ['id','vehicle_id','date','reason'],
   deadlines: ['id','vehicle_id','type','date','km_due','interval_months','interval_km','remind_km','note','last_done_km','last_done_date'],
@@ -146,7 +146,8 @@ function toDb(col, o){
   if ((col==='routes' || col==='routeStops') && !optOn('clients')){ delete out.color; delete out.start_client_id; delete out.end_client_id; delete out.client_id; }   // przed migracją 059 (mapa tras) tych kolumn nie ma
   if (col==='routes' && !(S.routes[0] && 'via' in S.routes[0])) delete out.via;   // przed migracją 060
   if (col==='routes' && !(S.routes[0] && 'pallets' in S.routes[0])) delete out.pallets;   // przed migracją 083
-  if (col==='routePlans' && (optOn('planCalc') || S.routePlans[0] && !('calc' in S.routePlans[0]))) delete out.calc;   // przed migracją 062; od 063 koszty w route_plan_calc
+  if (col==='routePlans' && (optOn('planCalc') || S.routePlans[0] && !('calc' in S.routePlans[0]))) delete out.calc;
+  if (col==='routePlans' && S.routePlans[0] && !('doneAt' in S.routePlans[0]) && !('done_at' in out && out.done_at)) delete out.done_at;   // przed migracją 093   // przed migracją 062; od 063 koszty w route_plan_calc
   return out;
 }
 

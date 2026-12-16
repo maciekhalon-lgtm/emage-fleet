@@ -20,7 +20,9 @@ const mtSaveHidden = () => { try { localStorage.setItem('ef-mt-hidden', JSON.str
 const mtOn = () => !!P().manage && optOn('clients') && optOn('routePlans');
 const mtClient = id => (S.clients || []).find(c => c.id===id);
 const mtHasXY = c => c && c.lat!=null && c.lng!=null && c.lat!=='' && c.lng!=='';
-const mtRoutes = () => (S.routePlans || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'pl'));   // plany tras
+const mtAllRoutes = () => (S.routePlans || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'pl'));
+const mtRoutes = () => mtAllRoutes().filter(r => !r.doneAt);   // plany tras (bez zakończonych tras jednorazowych)
+let mtFoldOne = false, mtFoldDone = true;
 const mtPlan = id => (S.routePlans || []).find(p => p.id===id);
 const mtColor = r => r.color || MT_COLORS[Math.max(0, mtRoutes().findIndex(x => x.id===r.id)) % MT_COLORS.length];
 const mtStops = r => (r && Array.isArray(r.stops) ? r.stops : []).filter(s => s && s.clientId);
@@ -171,6 +173,20 @@ function mtRoadPump(){
       .finally(() => { mtRoadBusy--; mtRoadPump(); });
   }
 }
+/* trasy jednorazowe: zwijanie sekcji, zakończenie i przywrócenie (migracja 093) */
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-mt-fold],[data-mt-done],[data-mt-undone]'); if (!b) return;
+  const d = b.dataset;
+  if (d.mtFold){ if (d.mtFold==='one') mtFoldOne = !mtFoldOne; else mtFoldDone = !mtFoldDone; render(); return; }
+  if (!P().manage) return;
+  const id = d.mtDone || d.mtUndone, r = byId('routePlans', id); if (!r) return;
+  try {
+    await db.collection('routePlans').doc(id).update({doneAt: d.mtDone ? new Date().toISOString() : null});
+    if (d.mtDone){ if (mtActive===id) mtActive = null; mtCalc.delete(id); toast(`Trasa „${r.name}” zakończona – jest w sekcji „Zakończone”`); }
+    else toast(`Przywrócono trasę „${r.name}”`);
+    render(); if (typeof mtDraw==='function') mtDraw();
+  } catch(err){ handleWriteErr(err); }
+});
 /* „Ponów” przy trasie z linią poglądową */
 document.addEventListener('click', e => { const b = e.target.closest('[data-mt-reroute]'); if (!b) return; mtCalc.delete(b.dataset.mtReroute); const r = mtRoutes().find(x => x.id===b.dataset.mtReroute); if (r){ document.querySelectorAll(`[data-mt-metric="${r.id}"]`).forEach(n => { n.innerHTML = mtMetric(r); }); mtDraw(); } });
 function mtRoad(r){
@@ -280,7 +296,7 @@ async function mtReverse(lat, lng){
 function viewRouteMap(){
   if (!mtOn() && dbState!=='live') return `<div class="pl pl-loading"><div class="pl-load">Wczytywanie planera…</div></div>`;
   if (!mtOn()) return `<div class="bar"><h2>Planer tras</h2></div><div class="panel empty"><p>${P().manage ? 'Planer tras wymaga jednorazowego uruchomienia migracji <b>059–062</b> w Supabase.' : 'Planer tras widzi kierownik floty.'}</p></div>`;
-  if (!mtActive || !mtPlan(mtActive)) mtActive = (mtRoutes()[0] || {}).id || null;
+  if (!mtActive || !mtPlan(mtActive) || mtPlan(mtActive).doneAt) mtActive = (mtRoutes()[0] || {}).id || null;
   setTimeout(mtMount, 0);
   const nC = (S.clients || []).length, nR = mtRoutes().length;
   return `<div class="pl">
@@ -360,10 +376,15 @@ document.addEventListener('click', e => {
 function mtRoutesPanel(){
   const R = mtRoutes(), sel = mtPlan(mtActive);
   const head = `<div class="mt-row"><h4>Zaplanowane trasy</h4><button type="button" class="small primary" data-mt-new-plan>${ic('plus')}Nowa trasa</button></div>`;
-  if (!R.length) return head + `<p class="muted">Nie ma jeszcze zaplanowanych tras. Kliknij „Nowa trasa”, nazwij ją, a potem dodawaj przystanki z listy klientów albo klikając w mapę.</p>`;
-  const list = R.map(r => { const rt = mtLinked(r);
+  if (!R.length && !mtAllRoutes().length) return head + `<p class="muted">Nie ma jeszcze zaplanowanych tras. Kliknij „Nowa trasa”, nazwij ją, a potem dodawaj przystanki z listy klientów albo klikając w mapę.</p>`;
+  const card = r => { const rt = mtLinked(r);
     return `<div class="mt-card ${r.id===mtActive ? 'sel' : ''}"><input type="checkbox" data-mt-show="${esc(r.id)}" aria-label="Pokaż ${esc(r.name)} na mapie" ${mtHidden.has(r.id) ? '' : 'checked'}>
-      <span class="mt-dot" style="background:${esc(mtColor(r))}"></span><button type="button" class="mt-plain" data-mt-sel="${esc(r.id)}"><b>${esc(r.name)}</b>${rt ? ` <span class="pill info">${esc(rt.code)}</span>` : ' <span class="pill off">szkic</span>'}<span class="sub" data-mt-metric="${esc(r.id)}">${mtMetric(r)}</span></button></div>`; }).join('');
+      <span class="mt-dot" style="background:${esc(mtColor(r))}"></span><button type="button" class="mt-plain" data-mt-sel="${esc(r.id)}"><b>${esc(r.name)}</b>${rt ? ` <span class="pill info">${esc(rt.code)}</span>` : (S.transportOrders || []).some(o => o.planId===r.id) ? ' <span class="pill">zlecenie</span>' : ' <span class="pill off">szkic</span>'}<span class="sub" data-mt-metric="${esc(r.id)}">${mtMetric(r)}</span></button>${rt ? '' : `<button type="button" class="small ghost mt-end" data-mt-done="${esc(r.id)}" title="Zakończ trasę jednorazową – zniknie z mapy i trafi do „Zakończonych”">Zakończ</button>`}</div>`; };
+  const fixed = R.filter(r => mtLinked(r)), once = R.filter(r => !mtLinked(r)), done = mtAllRoutes().filter(r => r.doneAt);
+  const fold = (key, open, title, n, body) => `<div class="mt-grp"><button type="button" class="mt-grp-h" data-mt-fold="${key}" aria-expanded="${open}">${open ? '▾' : '▸'} ${title} <span class="muted">(${n})</span></button>${open ? body : ''}</div>`;
+  const list = (fixed.length ? `<div class="mt-grp"><div class="mt-grp-h static">Trasy stałe <span class="muted">(${fixed.length})</span></div>${fixed.map(card).join('')}</div>` : '')
+    + (once.length ? fold('one', !mtFoldOne, 'Trasy jednorazowe – ze zleceń i szkice', once.length, once.map(card).join('')) : '')
+    + (done.length ? fold('done', !mtFoldDone, 'Zakończone', done.length, done.map(r => `<div class="mt-card done"><span class="mt-dot" style="background:${esc(mtColor(r))}"></span><span class="mt-plain"><b>${esc(r.name)}</b><span class="sub">zakończona ${esc(fdate(String(r.doneAt).slice(0, 10)))}</span></span><span class="mt-done-acts"><button type="button" class="small ghost" data-mt-undone="${esc(r.id)}">Przywróć</button><button type="button" class="small ghost danger" data-mt-plan-edit="${esc(r.id)}">Usuń…</button></span></div>`).join('')) : '');
   if (!sel) return head + list;
   const st = mtStops(sel), cs = (S.clients || []).slice().sort((a, b) => a.name.localeCompare(b.name, 'pl')), rt = mtLinked(sel);
   const opt = v => `<option value="">— nie ustawiony —</option>${cs.map(c => `<option value="${esc(c.id)}" ${c.id===v ? 'selected' : ''}>${esc(c.name)}${c.address ? ' · ' + esc(c.address) : ''}</option>`).join('')}`;
@@ -498,7 +519,7 @@ async function mtSaveClient(c, linkStop, addTo){
   finally { btn.disabled = false; }
 }
 async function mtDelClient(c){
-  const used = mtRoutes().filter(r => r.startClientId===c.id || r.endClientId===c.id || mtStops(r).some(s => s.clientId===c.id));
+  const used = mtAllRoutes().filter(r => r.startClientId===c.id || r.endClientId===c.id || mtStops(r).some(s => s.clientId===c.id));
   if (!mtDelClient.armed || mtDelClient.armed!==c.id){ mtDelClient.armed = c.id; const w = $('#dlg-warn'); w.textContent = used.length ? `Klient jest na trasach: ${used.map(r => r.name).join(', ')} – zniknie z nich. Kliknij „Usuń” jeszcze raz.` : 'Kliknij „Usuń” jeszcze raz, żeby usunąć klienta.'; w.hidden = false; return; }
   mtDelClient.armed = null;
   try {

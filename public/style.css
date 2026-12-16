@@ -2450,3 +2450,11 @@ main > .panel + .panel, .fold .panel + .panel, .panel + .panel.fold{margin-top:1
 .sec-head select{width:auto;flex:0 1 auto;min-width:150px}
 @media (max-width:640px){.sec-head select{flex:1 1 100%}}
 .zt-next{display:block;margin:4px 0 0;font-size:13px;font-weight:500;letter-spacing:0}
+/* Planer: grupy tras (stałe / jednorazowe / zakończone) */
+.mt-grp{display:grid;gap:6px;margin-top:8px}
+.mt-grp-h{display:flex;align-items:center;gap:6px;width:100%;background:none;border:0;padding:6px 2px;font-weight:700;font-size:13px;color:var(--ink);text-align:left;cursor:pointer;min-height:0}
+.mt-grp-h.static{cursor:default}
+.mt-card .mt-end{margin-left:auto;flex:none}
+.mt-card.done{opacity:.75}
+.mt-card.done .mt-plain{flex:1;min-width:0}
+.mt-done-acts{display:flex;gap:4px;flex:none}
