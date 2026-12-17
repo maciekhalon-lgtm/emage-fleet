@@ -822,7 +822,11 @@ function fuelDrops(pts: {t: number; p: number}[], trips: {a: number; b: number}[
 async function fuelWatch(sb: any, key: (k: string) => string, send: (u: string, p: Record<string, unknown>) => Promise<unknown>, opt: {dry?: boolean; hours?: number} = {}){
   const {data: cfgRow} = await sb.from('settings').select('value').eq('key', 'fuelDrop').maybeSingle();
   const cv = (cfgRow && cfgRow.value) || {};
-  if ((!cfgRow || cv.on===false) && !opt.dry) return {fuelWatch: cfgRow ? 'wyłączony' : 'brak ustawień (migracja 076)'};
+  const {data: fillRow} = await sb.from('settings').select('value').eq('key', 'fuelFill').maybeSingle();
+  const fv = (fillRow && fillRow.value) || {}, fillOn = !!fillRow && fv.on!==false;
+  const fillCfg = {minL: Math.max(6, Number(fv.minL) || 12), graceMin: Math.max(15, Number(fv.graceMin) || 120)};
+  const dropOn = !!cfgRow && cv.on!==false;
+  if (!dropOn && !fillOn && !opt.dry) return {fuelWatch: cfgRow ? 'wyłączony' : 'brak ustawień (migracja 076)'};
   const cfg = {minL: Math.max(2, Number(cv.minL) || 8), minPct: Math.max(2, Number(cv.minPct) || 6)};
   const cn = await workConn(sb, key); if (!cn) return {fuelWatch: 'brak sekretów Geotab'};
   const {rpc, host, cred, devOf} = cn, now = Date.now(), t0 = now - (opt.hours || 8) * 3600000;
@@ -830,7 +834,7 @@ async function fuelWatch(sb: any, key: (k: string) => string, send: (u: string, 
   const list = (vs || []).filter((v: Row) => devOf.has(v.id) && Number(v.tank_l) > 0);
   const st: Row[] = await rpc(host, 'Get', {typeName: 'DeviceStatusInfo', credentials: cred, resultsLimit: 5000});
   const drivingOf = new Map<string, boolean>(); (st || []).forEach((x: Row) => { if (x.device && x.device.id) drivingOf.set(x.device.id, !!x.isDriving); });
-  const found: FuelDrop[] = [];
+  const found: FuelDrop[] = [], fills: Row[] = [];
   for (let i = 0; i < list.length; i += 8){
     const part = list.slice(i, i + 8), calls: Row[] = [];
     part.forEach((v: Row) => { const search = {deviceSearch: {id: devOf.get(v.id)}, fromDate: new Date(t0 - 3600000).toISOString(), toDate: new Date(now).toISOString()};
@@ -844,9 +848,13 @@ async function fuelWatch(sb: any, key: (k: string) => string, send: (u: string, 
         const tr = trips.find(t => t.b===d.a);
         found.push({vid: v.id, plate: v.plate, ...d, lat: tr && tr.lat, lng: tr && tr.lng});
       });
+      fuelRises(pts, trips, Number(v.tank_l), fillCfg.minL).forEach(f => fills.push({vid: v.id, plate: v.plate, ...f}));
     });
   }
-  if (opt.dry) return {fuelWatch: true, dry: true, cfg, found};
+  if (opt.dry) return {fuelWatch: true, dry: true, cfg, found, fillCfg, fills: fills.map(f => ({...f, at: new Date(f.at).toISOString()}))};
+  let fillRes: Row = {};
+  if (fillOn){ try { fillRes = await fuelFillSync(sb, fills, send, fillCfg); } catch (e) { fillRes = {error: String((e as Error).message || e)}; } }
+  if (!dropOn) return {fuelWatch: 'upusty wyłączone', fills: fillRes};
   const {data: cl} = await sb.from('clients').select('name, lat, lng').not('lat', 'is', null);
   const {data: profs} = await sb.from('profiles').select('id, role, status').eq('status', 'active');
   const fleet = (profs || []).filter((x: Row) => x.role==='floty');
@@ -871,7 +879,79 @@ async function fuelWatch(sb: any, key: (k: string) => string, send: (u: string, 
     for (const u of fleet) await send(u.id, {title: title.slice(0, 120), body: body.slice(0, 300), url: './', tag: 'upust-' + d.vid});
     sent.push({plate: d.plate, litres: Math.round(d.litres * 10) / 10});
   }
-  return {fuelWatch: true, checked: list.length, found: found.length, alerts: sent};
+  return {fuelWatch: true, checked: list.length, found: found.length, alerts: sent, fills: fillRes};
+}
+
+/* ===== Tankowania z GPS (migracja 094) =====
+   Skok poziomu paliwa w górę o ≥ minL litrów (przy znanej pojemności baku), utrzymany po tankowaniu = tankowanie.
+   Porównanie z wpisanymi tankowaniami (auto, ±1 dzień, litry ±max(15 l, 40%)). Bez wpisu po graceMin minutach – alert dla kierownika. */
+function fuelRises(pts: {t: number; p: number}[], trips: {a: number; b: number; lat?: number; lng?: number}[], tank: number, minL: number){
+  const ok = pts.filter(x => x.p >= 1 && x.p <= 100).sort((x, y) => x.t - y.t), out: Row[] = [];
+  if (ok.length < 4 || !(tank > 0)) return out;
+  const thr = minL / tank * 100, M = 60000;
+  const med = (xs: number[]) => { const s2 = xs.slice().sort((x, y) => x - y); return s2.length ? s2[Math.floor(s2.length / 2)] : null; };
+  let skip = 0;
+  for (let i = 0; i < ok.length; i++){
+    const t = ok[i].t; if (t < skip) continue;
+    const before = med(ok.filter(x => x.t >= t - 30 * M && x.t <= t).map(x => x.p)); if (before==null) continue;
+    const aft = ok.filter(x => x.t > t && x.t <= t + 40 * M); if (aft.length < 2) continue;
+    const j = aft.find(x => x.p >= before + thr * 0.6); if (!j) continue;
+    const hi = ok.filter(x => x.t >= j.t && x.t <= j.t + 60 * M && x.p >= before + thr * 0.8);
+    if (hi.length < 2) continue;
+    const top = med(hi.map(x => x.p)) as number, litres = (top - before) / 100 * tank;
+    if (litres < minL) continue;
+    const tr = trips.filter(x => x.b <= j.t + 10 * M).sort((a, b) => b.b - a.b)[0];
+    out.push({at: j.t, before, after: top, litres, lat: tr && tr.lat, lng: tr && tr.lng});
+    skip = j.t + 90 * M;
+  }
+  return out;
+}
+async function fuelFillSync(sb: any, fills: Row[], send: (u: string, p: Record<string, unknown>) => Promise<unknown>, cfg: {minL: number; graceMin: number}){
+  const now = Date.now(), M = 60000, added: Row[] = [];
+  const {data: cl} = await sb.from('clients').select('name, lat, lng').not('lat', 'is', null);
+  for (const f of fills){
+    const {data: ex} = await sb.from('fuel_fills').select('id').eq('vehicle_id', f.vid).gte('at', new Date(f.at - 60 * M).toISOString()).lte('at', new Date(f.at + 60 * M).toISOString()).limit(1);
+    if (ex && ex.length) continue;
+    const {data: bk} = await sb.from('bookings').select('driver_id, pickup_ts, return_ts').eq('vehicle_id', f.vid).not('pickup_ts', 'is', null).lte('pickup_ts', new Date(f.at + 30 * M).toISOString()).order('pickup_ts', {ascending: false}).limit(1);
+    const b0 = bk && bk[0], drv = b0 && (!b0.return_ts || Date.parse(b0.return_ts) >= f.at - 60 * M) ? b0.driver_id : null;
+    let place = '';
+    if (f.lat!=null && f.lng!=null){
+      const near = (cl || []).map((c: Row) => ({c, km: haversineKm({lat: f.lat, lng: f.lng}, {lat: Number(c.lat), lng: Number(c.lng)})})).sort((a: Row, b: Row) => a.km - b.km)[0];
+      place = near && near.km <= 0.5 ? near.c.name : '';
+    }
+    const ins = await sb.from('fuel_fills').insert({vehicle_id: f.vid, driver_id: drv, at: new Date(f.at).toISOString(), lat: f.lat ?? null, lng: f.lng ?? null, place: place || null,
+      litres: Math.round(f.litres * 10) / 10, pct_before: Math.round(f.before), pct_after: Math.round(f.after)});
+    if (!ins.error) added.push({plate: f.plate, litres: Math.round(f.litres)});
+  }
+  // dopasowanie do wpisów (także starszych tankowań czekających na wpis – do 10 dni)
+  const {data: open} = await sb.from('fuel_fills').select('*').in('status', ['nowe', 'brak', 'prosba']).gte('at', new Date(now - 10 * 86400000).toISOString());
+  const {data: used} = await sb.from('fuel_fills').select('cost_id').not('cost_id', 'is', null).gte('at', new Date(now - 15 * 86400000).toISOString());
+  const taken = new Set((used || []).map((x: Row) => x.cost_id));
+  const day = (ms: number) => new Date(ms).toLocaleDateString('sv-SE', {timeZone: 'Europe/Warsaw'});
+  const {data: profs} = await sb.from('profiles').select('id, role, status').eq('status', 'active');
+  const fleet = (profs || []).filter((x: Row) => x.role==='floty');
+  const {data: vs} = await sb.from('vehicles').select('id, plate');
+  const {data: ds} = await sb.from('drivers').select('id, full_name');
+  const plateOf = new Map((vs || []).map((v: Row) => [v.id, v.plate])), nameOf = new Map((ds || []).map((d: Row) => [d.id, d.full_name]));
+  const hm = (ms: number) => new Date(ms).toLocaleString('pl-PL', {timeZone: 'Europe/Warsaw', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
+  let matched = 0; const alerts: Row[] = [];
+  for (const f of (open || [])){
+    const t = Date.parse(f.at), d0 = day(t - 86400000), d1 = day(t + 86400000), L = Number(f.litres) || 0;
+    const {data: cs} = await sb.from('costs').select('id, date, liters, category, created_at').eq('vehicle_id', f.vehicle_id).gte('date', d0).lte('date', d1).gt('liters', 0);
+    const best = (cs || []).filter((c: Row) => !taken.has(c.id) && !/adblue/i.test(String(c.category || '')) && Math.abs(Number(c.liters) - L) <= Math.max(15, L * 0.4))
+      .sort((a: Row, b: Row) => Math.abs(Date.parse(a.date) - t) - Math.abs(Date.parse(b.date) - t) || Math.abs(Number(a.liters) - L) - Math.abs(Number(b.liters) - L))[0];
+    if (best){ taken.add(best.id); await sb.from('fuel_fills').update({status: 'wpisane', cost_id: best.id}).eq('id', f.id); matched++; continue; }
+    if (f.status==='nowe' && now - t >= cfg.graceMin * M){
+      const plate = plateOf.get(f.vehicle_id) || '', who = f.driver_id ? nameOf.get(f.driver_id) : null;
+      const title = `Tankowanie bez wpisu: ${plate} (ok. ${Math.round(L)} l)`;
+      const body = `${hm(t)} · ${f.pct_before}% → ${f.pct_after}%${f.place ? ' · przy: ' + f.place : ''}${who ? ' · kierowca: ' + who : ''}`;
+      await sb.from('fuel_fills').update({status: 'brak', alerted_at: new Date().toISOString()}).eq('id', f.id);
+      await sb.from('events').insert({kind: 'tank_gps', vehicle_id: f.vehicle_id, driver_id: f.driver_id, title: title.slice(0, 200), body: body.slice(0, 500), ref_id: f.id, alert: true});
+      for (const u of fleet) await send(u.id, {title: title.slice(0, 120), body: body.slice(0, 300), url: './', tag: 'fill-' + f.id});
+      alerts.push({plate, litres: Math.round(L)});
+    }
+  }
+  return {added, matched, alerts};
 }
 
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), {status, headers: {'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type'}});

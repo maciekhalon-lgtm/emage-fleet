@@ -2500,3 +2500,6 @@ details.pl-more[open]>summary::before{content:'▾ '}
 .plk-res button:last-child{border-bottom:0}
 .plk-res button:hover{background:var(--sunk)}
 .plk-info{margin:8px 0 0}
+/* kierowca: prośba o wpis tankowania wykrytego z GPS */
+.d-fillask{display:grid;gap:10px;padding:14px}
+.d-fillask .d-state{margin:0}

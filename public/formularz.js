@@ -246,9 +246,9 @@ function costFieldsFor(all){
 }
 const FUEL_PREFS = 'ef-fuel-last';
 const fuelPrefs = () => { try { return JSON.parse(localStorage.getItem(FUEL_PREFS) || '{}'); } catch(_){ return {}; } };
-async function openQuickFuel(vid){
+async function openQuickFuel(vid, extra){
   const v = byId('vehicles', vid), pf = fuelPrefs();
-  openForm('costs', null, {vehicleId: vid, mode:'quick', category: v && v.fuel==='Elektryczny' ? 'Ładowanie' : 'Paliwo', currency: pf.currency || 'PLN', station: pf.station || '', full: null});
+  openForm('costs', null, {vehicleId: vid, mode:'quick', category: v && v.fuel==='Elektryczny' ? 'Ładowanie' : 'Paliwo', currency: pf.currency || 'PLN', station: pf.station || '', full: null, ...(extra || {})});
   if (!editing) return;
   $('#dlg-title').textContent = 'Tankowanie';
 }

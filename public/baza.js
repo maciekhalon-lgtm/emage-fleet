@@ -14,7 +14,7 @@ const VIEWAS_MSG = 'Podgląd jako kierowca – tylko do oglądania, zmiany są z
 })();
 
 /* nazwa w aplikacji → tabela w bazie */
-const TABLES = {transportOrders:'transport_orders', parts:'parts', partMoves:'part_moves', palletMoves:'pallet_moves', mechReports:'mech_reports', trackLinks:'track_links', returns:'return_scans', workEvents:'work_events', kmAssign:'km_assignments', waybills:'waybills', wbRecipients:'waybill_recipients', gpsOdometer:'gps_odometer', odoGps:'odo_gps', events:'events', workOrders:'work_orders', woItems:'work_order_items', vehicles:'vehicles', drivers:'drivers', deadlines:'deadlines', bookings:'bookings', costs:'costs', issues:'issues', docs:'documents', settings:'settings', routeStops:'route_stops', fleetCosts:'fleet_costs', tires:'tires', contracts:'vehicle_contracts', equipment:'equipment', workshops:'workshops', visits:'service_visits', requests:'data_change_requests', crewChanges:'crew_changes', routes:'routes', serviceEntries:'service_entries', blockOverrides:'block_overrides', loadings:'loadings', loadingReports:'loading_reports', fuelCardImports:'fuel_card_imports', fuelCardRows:'fuel_card_rows', clients:'clients', routePlans:'route_plans', planCalc:'route_plan_calc', members:'profiles'};
+const TABLES = {fuelFills:'fuel_fills', transportOrders:'transport_orders', parts:'parts', partMoves:'part_moves', palletMoves:'pallet_moves', mechReports:'mech_reports', trackLinks:'track_links', returns:'return_scans', workEvents:'work_events', kmAssign:'km_assignments', waybills:'waybills', wbRecipients:'waybill_recipients', gpsOdometer:'gps_odometer', odoGps:'odo_gps', events:'events', workOrders:'work_orders', woItems:'work_order_items', vehicles:'vehicles', drivers:'drivers', deadlines:'deadlines', bookings:'bookings', costs:'costs', issues:'issues', docs:'documents', settings:'settings', routeStops:'route_stops', fleetCosts:'fleet_costs', tires:'tires', contracts:'vehicle_contracts', equipment:'equipment', workshops:'workshops', visits:'service_visits', requests:'data_change_requests', crewChanges:'crew_changes', routes:'routes', serviceEntries:'service_entries', blockOverrides:'block_overrides', loadings:'loadings', loadingReports:'loading_reports', fuelCardImports:'fuel_card_imports', fuelCardRows:'fuel_card_rows', clients:'clients', routePlans:'route_plans', planCalc:'route_plan_calc', members:'profiles'};
 const COL_OF = Object.fromEntries(Object.entries(TABLES).map(([a, b]) => [b, a]));
 
 /* pole w aplikacji → kolumna w bazie */
@@ -42,6 +42,7 @@ const FIELDS = {
   parts: {minQty:'min_qty', vehicleIds:'vehicle_ids'},
   partMoves: {partId:'part_id', vehicleId:'vehicle_id', mechReportId:'mech_report_id'},
   palletMoves: {bookingId:'booking_id', vehicleId:'vehicle_id', driverId:'driver_id', routeId:'route_id'},
+  fuelFills: {vehicleId:'vehicle_id', driverId:'driver_id', pctBefore:'pct_before', pctAfter:'pct_after', costId:'cost_id', cardRowId:'card_row_id', alertedAt:'alerted_at', askedAt:'asked_at', askedBy:'asked_by', decidedBy:'decided_by', decidedAt:'decided_at'},
   mechReports: {refId:'ref_id', vehicleId:'vehicle_id', doneDate:'done_date', decisionNote:'decision_note', decidedBy:'decided_by', decidedAt:'decided_at'},
   trackLinks: {waybillId:'waybill_id', vehicleId:'vehicle_id', destName:'dest_name', destAddress:'dest_address', destLat:'dest_lat', destLng:'dest_lng', validFrom:'valid_from', validTo:'valid_to', lastLat:'last_lat', lastLng:'last_lng', lastAt:'last_at', lastDriving:'last_driving', etaMin:'eta_min', distKm:'dist_km', arrivedAt:'arrived_at', planId:'plan_id', runId:'run_id', stopSeq:'stop_seq', stopMin:'stop_min', runStart:'run_start', isWaypoint:'is_waypoint', stopLabel:'stop_label'},
   returns: {scannedAt:'scanned_at', driverId:'driver_id', vehicleId:'vehicle_id', bookingId:'booking_id', handedAt:'handed_at', waybillId:'waybill_id', clientId:'client_id', clientName:'client_name'},
@@ -93,6 +94,7 @@ const WRITABLE = {
   parts: ['id','name','code','unit','min_qty','models','vehicle_ids','supplier','price','note','active'],
   partMoves: ['id','part_id','date','kind','qty','vehicle_id','price','note'],
   palletMoves: ['id','date','kind','eur','jedn','booking_id','vehicle_id','driver_id','route_id','recipient','note'],
+  fuelFills: ['id','status','asked_at','asked_by','decided_by','decided_at'],
   mechReports: ['id','kind','ref_id','vehicle_id','title','done_date','km','note','status','decision_note','decided_by','decided_at','parts'],
   trackLinks: ['id','waybill_id','vehicle_id','dest_name','dest_address','dest_lat','dest_lng','valid_from','valid_to','revoked','plan_id','run_id','stop_seq','stop_min','run_start','is_waypoint','stop_label'],
   returns: ['id','code','scanned_at','driver_id','vehicle_id','booking_id','src','note','status','handed_at','waybill_id','client_id','client_name'],
@@ -321,7 +323,7 @@ function queueRefresh(col){
 let channel = null, stopsChannel = null, stopsReady = false, fcChannel = null, fleetCostsReady = false;
 /* Tabele z nowszych migracji (027 opony, 028 wyposażenie, 029 umowy, 030 warsztaty): dopóki SQL nie jest uruchomiony, moduł jest ukryty,
    a reszta aplikacji działa normalnie. OPT[col] = true, gdy tabela istnieje i dane się wczytały. */
-const OPT = {transportOrders: false, parts: false, partMoves: false, palletMoves: false, mechReports: false, trackLinks: false, returns: false, workEvents: false, kmAssign: false, waybills: false, wbRecipients: false, clients: false, routePlans: false, planCalc: false, tires: false, contracts: false, equipment: false, workshops: false, visits: false, gpsOdometer: false, odoGps: false, workOrders: false, woItems: false, events: false}, optChannels = {};
+const OPT = {fuelFills: false, transportOrders: false, parts: false, partMoves: false, palletMoves: false, mechReports: false, trackLinks: false, returns: false, workEvents: false, kmAssign: false, waybills: false, wbRecipients: false, clients: false, routePlans: false, planCalc: false, tires: false, contracts: false, equipment: false, workshops: false, visits: false, gpsOdometer: false, odoGps: false, workOrders: false, woItems: false, events: false}, optChannels = {};
 const optOn = col => !!OPT[col];
 /* od migracji 063 wyliczenia kosztów planów są w osobnej tabeli (tylko kierownictwo) – w pamięci dalej jako plan.calc */
 function mergePlanCalc(){ S.routePlans.forEach(p => { const c = S.planCalc.find(x => x.id===p.id); p.calc = c && c.calc || {}; }); }

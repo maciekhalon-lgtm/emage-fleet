@@ -293,3 +293,30 @@ async function flagDupDel(btn, id){
   btn.disabled = true;
   try { await db.collection('costs').doc(id).delete(); toast('Usunięto zdublowane tankowanie'); render(); } catch(err){ handleWriteErr(err); btn.disabled = false; }
 }
+
+/* ---------- Tankowania wykryte z GPS bez wpisu (migracja 094) ---------- */
+const fillsOpen = () => (S.fuelFills || []).filter(f => f.status==='brak' || f.status==='prosba').sort((a, b) => a.at < b.at ? 1 : -1);
+function fillRow(f, compact){
+  const t = new Date(f.at).toLocaleString('pl-PL', {timeZone: 'Europe/Warsaw', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
+  const who = f.driverId ? dName(f.driverId) : 'kierowca nieustalony';
+  const sub = `${t} · ${Math.round(f.pctBefore)}% → ${Math.round(f.pctAfter)}%${f.place ? ' · przy: ' + esc(f.place) : ''} · ${esc(who)}${f.status==='prosba' ? ' · <b>czeka na wpis kierowcy</b>' : ''}`;
+  const map = f.lat!=null ? `<a class="btn small ghost" target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${f.lat}&mlon=${f.lng}#map=16/${f.lat}/${f.lng}">Mapa</a>` : '';
+  const act = `${f.status==='brak' && f.driverId ? `<button type="button" class="small primary" data-fill-ask="${esc(f.id)}">Poproś kierowcę</button>` : ''}<button type="button" class="small ghost" data-fill-ok="${esc(f.id)}" title="Tankowanie w porządku – bez wpisu">Akceptuję</button>${compact ? '' : map}`;
+  return attRow(f.status==='prosba' ? 'info' : 'warn', f.vehicleId, `Tankowanie bez wpisu – ok. ${Math.round(Number(f.litres) || 0)} l (GPS)`, sub, act);
+}
+function fillsPanel(){
+  if (!P().manage || !optOn('fuelFills')) return '';
+  const xs = fillsOpen(); if (!xs.length) return '';
+  return `<div class="panel confirms"><div class="sec-head"><h3>Tankowania z GPS bez wpisu</h3><span class="pill warn">${xs.length}</span></div><div class="att">${xs.map(f => fillRow(f)).join('')}</div>
+    <p class="muted small sec-empty">Wykryte ze skoku poziomu paliwa w aucie (co 15 min). Gdy kierowca doda tankowanie, pozycja zniknie sama.</p></div>`;
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-fill-ask],[data-fill-ok]'); if (!b || !P().manage) return;
+  const id = b.dataset.fillAsk || b.dataset.fillOk, f = byId('fuelFills', id); if (!f) return;
+  const at = new Date().toISOString();
+  try {
+    if (b.dataset.fillAsk){ await db.collection('fuelFills').doc(id).update({status: 'prosba', askedAt: at, askedBy: me.id}); toast(`Wysłano prośbę do kierowcy ${dName(f.driverId)}`); }
+    else { await db.collection('fuelFills').doc(id).update({status: 'zaakceptowane', decidedBy: me.id, decidedAt: at}); toast('Zaakceptowano – bez wpisu'); }
+    render();
+  } catch(err){ handleWriteErr(err); }
+});

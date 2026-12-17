@@ -119,7 +119,7 @@ function viewMyCar(){
   const active = myActive(), t = today();
   const first = esc((me.full_name || '').split(' ')[0] || 'kierowco');
   const hello = `<header class="d-hello"><div><span class="d-date">${esc(new Date().toLocaleDateString('pl-PL', {weekday:'long', day:'numeric', month:'long'}))}</span><h2>Cześć, ${first}</h2></div>
-    <a class="d-me" href="#moje-dane" aria-label="Moje dane">${esc(initials(me.full_name))}</a></header>`;
+    <a class="d-me" href="#moje-dane" aria-label="Moje dane">${esc(initials(me.full_name))}</a></header>` + fillAskBox();
   const todayB = S.bookings.find(b => crewOf(b).includes(myDriverId()) && b.from<=t && b.to>=t && !b.returned);
   let hero, quick = '', car = null;
   if (active && active.returned){
@@ -509,3 +509,14 @@ function endDayHint(active){
 document.addEventListener('click', e => { const b = e.target.closest('[data-endday-skip]'); if (!b) return; e.preventDefault();
   try { localStorage.setItem('ef-endday-skip', b.dataset.enddaySkip); } catch(err){} render(); });
 setInterval(() => { if (endDayMemo.bid && !document.hidden) schedule(); }, 180000);
+
+/* prośba kierownika o wpis tankowania wykrytego z GPS (migracja 094) */
+function fillAskBox(){
+  const xs = (S.fuelFills || []).filter(f => f.status==='prosba' && f.driverId===myDriverId());
+  return xs.map(f => { const v = byId('vehicles', f.vehicleId), t = new Date(f.at).toLocaleString('pl-PL', {timeZone: 'Europe/Warsaw', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
+    return `<div class="panel d-card d-fillask"><div class="d-state warn">${ic('fuel')}<span>Kierownik prosi o wpis tankowania: <b>${esc(v ? v.plate : '')}</b> · ${t} · ok. ${Math.round(Number(f.litres) || 0)} l${f.place ? ' · ' + esc(f.place) : ''}</span></div>
+      <button class="d-main" data-fill-add="${esc(f.id)}">${ic('plus')}Dodaj tankowanie</button></div>`; }).join('');
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-fill-add]'); if (!b) return; e.preventDefault();
+  const f = byId('fuelFills', b.dataset.fillAdd); if (!f || typeof openQuickFuel!=='function') return;
+  openQuickFuel(f.vehicleId, {date: new Date(f.at).toLocaleDateString('sv-SE', {timeZone: 'Europe/Warsaw'})}); });
