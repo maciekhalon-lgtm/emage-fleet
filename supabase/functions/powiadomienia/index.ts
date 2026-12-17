@@ -824,7 +824,7 @@ async function fuelWatch(sb: any, key: (k: string) => string, send: (u: string, 
   const cv = (cfgRow && cfgRow.value) || {};
   const {data: fillRow} = await sb.from('settings').select('value').eq('key', 'fuelFill').maybeSingle();
   const fv = (fillRow && fillRow.value) || {}, fillOn = !!fillRow && fv.on!==false;
-  const fillCfg = {minL: Math.max(6, Number(fv.minL) || 12), graceMin: Math.max(15, Number(fv.graceMin) || 120)};
+  const fillCfg = {minL: Math.max(6, Number(fv.minL) || 15), graceMin: Math.max(15, Number(fv.graceMin) || 120)};
   const dropOn = !!cfgRow && cv.on!==false;
   if (!dropOn && !fillOn && !opt.dry) return {fuelWatch: cfgRow ? 'wyłączony' : 'brak ustawień (migracja 076)'};
   const cfg = {minL: Math.max(2, Number(cv.minL) || 8), minPct: Math.max(2, Number(cv.minPct) || 6)};
@@ -938,7 +938,9 @@ async function fuelFillSync(sb: any, fills: Row[], send: (u: string, p: Record<s
   for (const f of (open || [])){
     const t = Date.parse(f.at), d0 = day(t - 86400000), d1 = day(t + 86400000), L = Number(f.litres) || 0;
     const {data: cs} = await sb.from('costs').select('id, date, liters, category, created_at').eq('vehicle_id', f.vehicle_id).gte('date', d0).lte('date', d1).gt('liters', 0);
-    const best = (cs || []).filter((c: Row) => !taken.has(c.id) && !/adblue/i.test(String(c.category || '')) && Math.abs(Number(c.liters) - L) <= Math.max(15, L * 0.4))
+    // czujnik przy tankowaniu „pod korek” pokazuje mniej (bak > 100%), więc wpis może mieć więcej litrów niż GPS
+    const fit = (c: Row) => { const d = Number(c.liters) - L; return d >= -Math.max(15, L * 0.4) && d <= Math.max(25, L * 0.6); };
+    const best = (cs || []).filter((c: Row) => !taken.has(c.id) && !/adblue/i.test(String(c.category || '')) && fit(c))
       .sort((a: Row, b: Row) => Math.abs(Date.parse(a.date) - t) - Math.abs(Date.parse(b.date) - t) || Math.abs(Number(a.liters) - L) - Math.abs(Number(b.liters) - L))[0];
     if (best){ taken.add(best.id); await sb.from('fuel_fills').update({status: 'wpisane', cost_id: best.id}).eq('id', f.id); matched++; continue; }
     if (f.status==='nowe' && now - t >= cfg.graceMin * M){
