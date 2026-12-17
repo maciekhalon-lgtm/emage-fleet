@@ -824,7 +824,7 @@ async function fuelWatch(sb: any, key: (k: string) => string, send: (u: string, 
   const cv = (cfgRow && cfgRow.value) || {};
   const {data: fillRow} = await sb.from('settings').select('value').eq('key', 'fuelFill').maybeSingle();
   const fv = (fillRow && fillRow.value) || {}, fillOn = !!fillRow && fv.on!==false;
-  const fillCfg = {minL: Math.max(6, Number(fv.minL) || 15), graceMin: Math.max(15, Number(fv.graceMin) || 120)};
+  const fillCfg = {minL: Math.max(5, Number(fv.minL) || 7), graceMin: Math.max(15, Number(fv.graceMin) || 120)};
   const dropOn = !!cfgRow && cv.on!==false;
   if (!dropOn && !fillOn && !opt.dry) return {fuelWatch: cfgRow ? 'wyłączony' : 'brak ustawień (migracja 076)'};
   const cfg = {minL: Math.max(2, Number(cv.minL) || 8), minPct: Math.max(2, Number(cv.minPct) || 6)};
@@ -1050,6 +1050,30 @@ Deno.serve(async (req) => {
     catch (e) { return json({vehicle: body.vehicle, work: 'błąd: ' + String((e as Error).message || e)}); }
   }
   // karta pracy z GPS (harmonogram emage-fleet-praca); {mode:'work', dry:true, booking:'…'} – podgląd bez zapisu
+  // raport tankowań z GPS dla wskazanych okien czasu (np. przejęcia kierowcy): {mode:'fillReport', minL:7, windows:[{vid, from, to}]} – nic nie zapisuje
+  if (isCron && body && body.mode === 'fillReport'){
+    try {
+      const cn = await workConn(sb, key); if (!cn) return json({fillReport: 'brak sekretów Geotab'});
+      const {rpc, host, cred, devOf} = cn, minL = Math.max(5, Number(body.minL) || 7);
+      const {data: vs} = await sb.from('vehicles').select('id, plate, tank_l');
+      const vOf = new Map((vs || []).map((v: Row) => [v.id, v])), out: Row[] = [], wins = (body.windows || []).slice(0, 60);
+      for (let i = 0; i < wins.length; i += 5){
+        const part = wins.slice(i, i + 5).filter((w: Row) => devOf.has(w.vid)), calls: Row[] = [];
+        part.forEach((w: Row) => { const search = {deviceSearch: {id: devOf.get(w.vid)}, fromDate: new Date(Date.parse(w.from) - 3600000).toISOString(), toDate: new Date(Date.parse(w.to) + 3600000).toISOString()};
+          calls.push({method: 'Get', params: {typeName: 'StatusData', resultsLimit: 50000, search: {...search, diagnosticSearch: {id: 'DiagnosticFuelLevelId'}}}});
+          calls.push({method: 'Get', params: {typeName: 'Trip', resultsLimit: 2000, search}}); });
+        if (!calls.length) continue;
+        const res: Row[][] = await rpc(host, 'ExecuteMultiCall', {credentials: cred, calls});
+        part.forEach((w: Row, j: number) => { const v = vOf.get(w.vid) as Row;
+          const pts = (res[2 * j] || []).map((x: Row) => ({t: Date.parse(x.dateTime), p: Number(x.data)})).filter((x: Row) => isFinite(x.t) && isFinite(x.p));
+          const trips = (res[2 * j + 1] || []).filter((t: Row) => t.start && t.stop).map((t: Row) => ({a: Date.parse(t.start), b: Date.parse(t.stop), lat: t.stopPoint ? Number(t.stopPoint.y) : undefined, lng: t.stopPoint ? Number(t.stopPoint.x) : undefined})).sort((a: Row, b: Row) => a.a - b.a);
+          const a = Date.parse(w.from), b = Date.parse(w.to);
+          out.push({vid: w.vid, plate: v && v.plate, from: w.from, to: w.to, readings: pts.length,
+            fills: fuelRises(pts, trips, Number(v && v.tank_l), minL).filter(f => f.at >= a - 30 * 60000 && f.at <= b + 30 * 60000).map(f => ({...f, at: new Date(f.at).toISOString(), litres: Math.round(f.litres * 10) / 10, before: Math.round(f.before), after: Math.round(f.after)}))}); });
+      }
+      return json({fillReport: true, minL, windows: out});
+    } catch (e) { return json({fillReport: 'błąd: ' + String((e as Error).message || e)}); }
+  }
   // alarm spadku paliwa na postoju: {mode:'fuelWatch', dry:true, hours:48} – podgląd bez zapisu
   if (isCron && body && body.mode === 'fuelWatch'){
     try { return json(await fuelWatch(sb, key, send, {dry: !!body.dry, hours: Math.min(72, Number(body.hours) || 8)})); }

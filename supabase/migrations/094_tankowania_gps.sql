@@ -32,7 +32,7 @@ drop policy if exists fuel_fills_driver on public.fuel_fills;
 create policy fuel_fills_driver on public.fuel_fills for select using (driver_id = public.app_driver_id() and status = 'prosba');
 grant select, update on public.fuel_fills to authenticated;
 
-insert into public.settings (key, value) values ('fuelFill', '{"on":true,"minL":15,"graceMin":120}'::jsonb) on conflict (key) do nothing;
+insert into public.settings (key, value) values ('fuelFill', '{"on":true,"minL":7,"graceMin":120}'::jsonb) on conflict (key) do nothing;
 
 -- prośba kierownika → push do kierowcy
 create or replace function public.fuel_fill_ask() returns trigger
