@@ -2467,3 +2467,23 @@ main > .panel + .panel, .fold .panel + .panel, .panel + .panel.fold{margin-top:1
 @media (max-width:640px){.veh-sortbar label{flex:1 1 auto}.veh-sortbar select{flex:1 1 0;width:100%}}
 /* zwijany panel: tekst w nagłówku zawija się zamiast wychodzić poza ekran (np. Ustawienia → Kompletność danych) */
 @media (max-width:640px){details.fold>summary.sec-head{flex-wrap:wrap}details.fold>summary.sec-head>.muted.small{flex:1 1 100%;min-width:0;order:9}}
+/* Planer → Koszty: wynik na górze, podstawowe pola, reszta zwinięta */
+.pl-sum{margin:10px 0 14px}
+.pl-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.pl-k{background:var(--sunk);border-radius:var(--r-sm);padding:10px 12px;display:grid;gap:2px;min-width:0}
+.pl-k span{font-size:12px;color:var(--muted)}
+.pl-k b{font-size:19px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl-k.ok b{color:var(--ok)}.pl-k.bad b{color:var(--bad)}
+.pl-bar{display:flex;height:8px;border-radius:99px;overflow:hidden;margin:12px 0 6px;background:var(--sunk)}
+.pl-bar i{display:block;min-width:2px}
+.pl-leg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted)}
+.pl-leg span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.pl-leg i{width:9px;height:9px;border-radius:3px;display:inline-block}
+.pl-f{background:#e08a1e}.pl-a{background:#6b7f99}.pl-d{background:#3a7bd5}.pl-o{background:#a35fc9}
+.pl-basic{display:grid;gap:2px}
+.pl-fuelp{padding:6px 0}
+details.pl-more{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
+details.pl-more>summary{cursor:pointer;font-weight:700;font-size:14px;padding:6px 0;list-style:none}
+details.pl-more>summary::-webkit-details-marker{display:none}
+details.pl-more>summary::before{content:'▸ ';color:var(--muted)}
+details.pl-more[open]>summary::before{content:'▾ '}

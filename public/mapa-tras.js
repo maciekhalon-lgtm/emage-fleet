@@ -782,15 +782,25 @@ function mtCostPanel(r){
   const fuelInfo = srcName ? avgTxt(fa, 'zł', 'Hurt bez VAT – na stacji zwykle trochę drożej.', 'orlen', 'liczę z kart paliwowych') : '';
   const deInfo = x.deAvg ? avgTxt(x.deAvg, '€', 'Cena ze stacji bez 19% VAT.', 'de', 'liczę po polskiej cenie') : '';
   const fx = x.fx || {}, fx2 = mtEur(x.c);
-  return `<p class="muted small">Szare liczby w polach to wartości z danych systemu (spalanie klasy z rankingu, cena litra z kart paliwowych netto, koszty aut na km z 3 ostatnich miesięcy${x.rt ? ', stawki z Koszty → Rentowność tras' : ''}). Wpisz własne, żeby je zastąpić – puste pole wraca do domyślnych.</p>
+  const fuelLbl = x.priceSrc==='reczna' ? 'wpisana ręcznie' : x.priceSrc==='orlen' ? 'ORLEN hurt' : 'z kart paliwowych';
+  return `<div class="pl-sum" id="mt-sum">${mtCostSummary(x)}</div>
+    <div class="pl-basic">
+    ${inp('km', 'Km kursu', 'km', 'wpisz')}
+    ${inp('lp100', 'Spalanie', 'l/100', '')}
+    <div class="mt-cr pl-fuelp"><span>Cena paliwa netto <span class="muted small" title="Źródło zmienisz w „Więcej ustawień”">(${fuelLbl})</span></span><b>${x.pricePln!=null ? d2(x.pricePln) + ' zł/l' : '—'}</b></div>
+    ${inp('drvRate', 'Kierowca na rękę', x.v('drvMode')==='godz' ? 'zł/h' : x.v('drvMode')==='dzien' ? 'zł/dzień' : 'zł/kurs', 'wpisz')}
+    ${inp('tolls', 'Opłaty drogowe i winiety', M + '/kurs', '0')}
+    ${inp('revRate', 'Stawka', x.v('revMode')==='km' ? M + '/km' : M + '/kurs', 'wpisz')}
+    </div>
+    <details class="pl-more" ${plMoreOpen ? 'open' : ''} data-pl-fold="more"><summary>Więcej ustawień</summary>
+    <p class="muted small">Szare liczby to wartości z danych systemu – wpisz własne, żeby je zastąpić.</p>
     <h5 class="mt-h">Waluta</h5>
     ${sel('cur', 'Wycena w', [['PLN', 'złotych (zł)'], ['EUR', 'euro (€)']])}
     ${x.cur==='EUR' ? `<label class="mt-f"><span>Kurs euro${fx.own ? ' <button type="button" class="link" data-mt-calc-reset="eurRate">kurs NBP</button>' : ''}</span><span class="mt-fi"><input type="text" inputmode="decimal" data-mt-calc="eurRate" value="${fx.own ? esc(rtShow(x.c.eurRate)) : ''}" placeholder="${esc(d2(fx.rate))}"><em>zł/€</em></span></label>
     <p class="muted small">${fx.own ? 'Kurs wpisany ręcznie.' : fx.wait ? 'Pobieram kurs NBP…' : `Średni kurs NBP${fx.date ? ' z ' + esc(fx.date) : ''}.`} W euro wpisujesz paliwo (ręcznie), opłaty, stawkę i dopłaty – kierowca i koszty auta zostają w złotych.</p>` : ''}
     <h5 class="mt-h">Auto i paliwo</h5>
     ${sel('cls', 'Klasa auta', WCLS.map(([k, l]) => [k, l]))}
-    ${inp('km', 'Km kursu', 'km', 'wpisz')}${inp('extraKm', 'Dodatkowe km (np. dojazd do domu)', 'km', '0')}
-    ${inp('lp100', 'Spalanie', 'l/100', '')}
+    ${inp('extraKm', 'Dodatkowe km (np. dojazd do domu)', 'km', '0')}
     <div class="mt-cr mt-lit"><span>Paliwa na cały kurs</span><b id="mt-lit">${nf(Math.round(x.litres))} l</b></div>
     ${inp('deL', 'Z tego tankowane w Niemczech', 'l', '0')}
     ${x.deKm >= 1 ? `<p class="muted small mt-hint">Ok. ${nf(Math.round(x.deKm))} km trasy wypada w Niemczech – stąd domyślne ${nf(x.def.deL)} l. Jeśli kierowca tankuje do pełna w Polsce, wpisz mniej (albo 0).</p>` : ''}
@@ -806,17 +816,30 @@ function mtCostPanel(r){
     ${inp('otherKm', 'Pozostałe koszty auta (leasing, OC, serwis)', 'zł/km', '')}
     <h5 class="mt-h">Kierowca i opłaty</h5>
     ${sel('drvMode', 'Kierowcy płacę', [['kurs', 'za kurs'], ['dzien', 'za dzień'], ['godz', 'za godzinę']])}
-    ${inp('drvRate', 'Kierowca dostaje na rękę', x.v('drvMode')==='godz' ? 'zł/h' : x.v('drvMode')==='dzien' ? 'zł/dzień' : 'zł/kurs', 'wpisz')}
     <label class="mt-f"><span>Przelicznik kosztów pracodawcy <span class="muted small">(dla wszystkich tras)</span></span><span class="mt-fi"><input type="text" inputmode="decimal" data-pl-cfg="drvMult" value="${esc(rtShow(plCfg().drvMult))}"><em>×</em></span></label>${sel('drivers', 'Obsada', [['1', '1 kierowca'], ['2', '2 kierowców']])}
-    ${inp('tolls', 'Opłaty drogowe, winiety, parkingi', M + '/kurs', '0')}${inp('other', 'Inne koszty kursu', M + '/kurs', '0')}
+    ${inp('other', 'Inne koszty kursu', M + '/kurs', '0')}
     <h5 class="mt-h">Przychód</h5>
     ${sel('revMode', 'Fakturuję', [['km', 'za km'], ['kurs', 'za kurs']])}
-    ${x.v('revMode')==='km' ? inp('invKm', 'Km do faktury', 'km', '') : ''}${inp('revRate', 'Stawka', x.v('revMode')==='km' ? M + '/km' : M + '/kurs', 'wpisz')}
+    ${x.v('revMode')==='km' ? inp('invKm', 'Km do faktury', 'km', '') : ''}
     <label class="mt-f ${x.drivers===2 ? '' : 'dis'}"><span>Dopłata kontrahenta za 2. kierowcę${x.drivers===2 ? '' : ' <span class="muted small">(przy obsadzie 2 kierowców)</span>'}</span><span class="mt-fi"><input type="text" inputmode="decimal" data-mt-calc="fee2" value="${x.c.fee2!=null ? esc(rtShow(x.c.fee2)) : ''}" placeholder="0" ${x.drivers===2 ? '' : 'disabled'}><em>${M}/kurs</em></span></label>
     ${inp('feeOther', 'Inne dopłaty kontrahenta (załadunek, postój…)', M + '/kurs', '0')}
     ${inp('trips', 'Kursów w miesiącu', 'kursów', x.rt ? 'z grafiku' : 'wpisz')}
-    <div class="mt-calc" id="mt-calc-res">${mtCostResults(x)}</div>`;
+    </details>
+    <details class="pl-more" ${plBreakOpen ? 'open' : ''} data-pl-fold="break"><summary>Rozbicie kosztu</summary><div class="mt-calc" id="mt-calc-res">${mtCostResults(x)}</div></details>`;
 }
+/* wynik kursu na górze: 4 liczby + pasek podziału kosztu */
+let plMoreOpen = false, plBreakOpen = false, plCmpOpen = false;
+function mtCostSummary(x){
+  const big = (l, n, cls = '') => `<div class="pl-k ${cls}"><span>${l}</span><b>${n==null || isNaN(n) ? '—' : zl(Math.round(n))}</b></div>`;
+  const parts = [['Paliwo', x.fuel, 'f'], ['Auto', x.car, 'a'], ['Kierowca', x.drv, 'd'], ['Opłaty', (x.tolls || 0) + (x.other || 0), 'o']].filter(p => p[1] > 0);
+  const tot = parts.reduce((a, p) => a + p[1], 0);
+  return `<div class="pl-kpis">${big('Koszt kursu', x.cost)}${big('Przychód', x.rev)}${big('Zysk', x.profit, x.profit==null ? '' : x.profit >= 0 ? 'ok' : 'bad')}<div class="pl-k ${x.profit==null ? '' : x.profit >= 0 ? 'ok' : 'bad'}"><span>Marża</span><b>${x.margin!=null && x.profit!=null ? Math.round(x.margin * 100) + '%' : '—'}</b></div></div>
+    ${tot > 0 ? `<div class="pl-bar">${parts.map(p => `<i class="pl-${p[2]}" style="flex:${p[1]}" title="${p[0]}: ${zl(Math.round(p[1]))}"></i>`).join('')}</div>
+    <div class="pl-leg">${parts.map(p => `<span><i class="pl-${p[2]}"></i>${p[0]} ${zl(Math.round(p[1]))}</span>`).join('')}</div>` : ''}
+    ${x.profit==null ? '<p class="muted small">Wpisz stawkę, żeby zobaczyć zysk.</p>' : ''}`;
+}
+document.addEventListener('toggle', e => { const d = e.target; if (!d.dataset || !d.dataset.plFold) return; const o = d.open;
+  if (d.dataset.plFold==='more') plMoreOpen = o; else if (d.dataset.plFold==='break') plBreakOpen = o; else if (d.dataset.plFold==='cmp') plCmpOpen = o; }, true);
 function mtCostResults(x){
   const nf = n => n==null ? '—' : new Intl.NumberFormat('pl-PL', {maximumFractionDigits: 2}).format(n);
   const eu = n => x.cur==='EUR' && n!=null && x.R ? ` <span class="muted small">${new Intl.NumberFormat('pl-PL', {maximumFractionDigits: 0}).format(Math.round(n / x.R))} €</span>` : '';
@@ -884,6 +907,7 @@ document.addEventListener('input', e => {
   if (t.tagName==='SELECT') return;
   const tmp = {...r, calc}, x = mtCalcData(tmp);
   const c = document.getElementById('mt-calc-res'); if (c) c.innerHTML = mtCostResults(x);
+  const sm = document.getElementById('mt-sum'); if (sm) sm.innerHTML = mtCostSummary(x);
   const li = document.getElementById('mt-lit'); if (li) li.textContent = new Intl.NumberFormat('pl-PL').format(Math.round(x.litres)) + ' l';
   const tr = document.getElementById('mt-time-res'); if (tr) tr.innerHTML = mtTimeResults(tmp, x);
   const qr = document.getElementById('pl-quote-res'); if (qr) qr.innerHTML = plQuoteResults(x);
@@ -922,12 +946,12 @@ function plCostsMode(){
   if (!R.length) return `<p class="muted">Nie ma jeszcze tras. Zaplanuj trasę w trybie „Mapa” albo dodaj wycenę bez mapy w trybie „Wycena”.</p>`;
   const rows = R.map(r => ({r, x: mtCalcData(r)}));
   return plPicker() + (sel ? mtCostPanel(sel) + `<div class="mt-row"><span class="muted small">${mtLinked(sel) ? `Przypisana do trasy <b>${esc(mtLinked(sel).code)}</b>.` : 'Nieprzypisana do trasy.'}</span><button type="button" class="small primary" data-pl-assign ${mtCalcData(sel).cost ? '' : 'disabled'}>Przypisz do trasy…</button></div>
-    <p class="muted small">„Przypisz do trasy” przenosi km do faktury, stawkę z „Przychód”, koszt kierowcy (łączny) i opłaty do trasy z zakładki Trasy (np. 167K Drezno) – rentowność trasy liczy się wtedy z tych danych.</p>` : '') + `
-    <h5 class="mt-h">Porównanie tras i stawka ogólna</h5>
+` : '') + `
+    <details class="pl-more" ${plCmpOpen ? 'open' : ''} data-pl-fold="cmp"><summary>Porównanie tras</summary>
     <p class="muted small">Zaznacz trasy, z których ma się policzyć średnia stawka.</p>
     <div class="tablewrap"><table class="pl-cmp"><thead><tr><th><input type="checkbox" data-pl-all aria-label="Zaznacz wszystkie" ${R.length && R.every(r => plSel.has(r.id)) ? 'checked' : ''}></th><th>Trasa</th><th class="r">Km</th><th class="r">Koszt kursu</th><th class="r">zł/km</th><th class="r">Przychód</th><th class="r">Marża</th></tr></thead><tbody>
     ${rows.map(({r, x}) => `<tr class="click ${r.id===mtActive ? 'sel' : ''}" data-pl-row="${esc(r.id)}"><td><input type="checkbox" data-pl-sel="${esc(r.id)}" aria-label="Licz do stawki ogólnej" ${plSel.has(r.id) ? 'checked' : ''}></td><td><b>${esc(r.name)}</b>${mtLinked(r) ? ` <span class="pill info">${esc(mtLinked(r).code)}</span>` : ''}</td><td class="r num">${plFmt(Math.round(x.kmAll))}</td><td class="r num">${x.cost ? zl(Math.round(x.cost)) : '—'}</td><td class="r num">${x.perKm!=null ? plFmt(Math.round(x.perKm * 100) / 100) : '—'}</td><td class="r num">${x.rev!=null ? zl(Math.round(x.rev)) : '—'}</td><td class="r">${x.margin!=null ? `<span class="pill ${x.margin < 0 ? 'bad' : x.margin < 0.1 ? 'warn' : 'ok'}">${Math.round(x.margin * 100)}%</span>` : '—'}</td></tr>`).join('')}</tbody></table></div>
-    ${plAvgHtml(rows.filter(({r}) => plSel.has(r.id)))}`;
+    ${plAvgHtml(rows.filter(({r}) => plSel.has(r.id)))}</details>`;
 }
 function plQuoteMode(){
   const sel = mtPlan(mtActive), nb = `<button type="button" class="small primary" data-pl-new-quote>${ic('plus')}Wycena bez mapy</button>`;
