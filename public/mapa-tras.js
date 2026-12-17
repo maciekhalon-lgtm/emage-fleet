@@ -308,8 +308,8 @@ function viewRouteMap(){
     <aside class="pl-panel ${plPanel ? '' : 'shut'} ${plMode!=='mapa' ? 'wide' : ''}" id="mt-panel">
       <button type="button" class="pl-fold" data-pl-fold aria-label="${plPanel ? 'Zwiń panel' : 'Rozwiń panel'}" title="${plPanel ? 'Zwiń panel' : 'Rozwiń panel'}"><span class="pl-handle"></span>${ic('chev')}</button>
       <div class="pl-body">
-        <div class="seg pl-modes">${[['mapa', 'Mapa'], ['koszty', 'Koszty']].map(([k, l]) => `<button type="button" class="${plMode===k ? 'on' : ''}" data-pl-mode="${k}">${l}</button>`).join('')}</div>
-        ${plMode==='koszty' ? plCostsMode() : `<div class="seg mt-tabs"><button type="button" class="${mtTab==='routes' ? 'on' : ''}" data-mt-tab="routes">Trasy · ${nR}</button><button type="button" class="${mtTab==='clients' ? 'on' : ''}" data-mt-tab="clients">Klienci · ${nC}</button></div>
+        <div class="seg pl-modes">${[['mapa', 'Mapa'], ['koszty', 'Koszty'], ...(P().manage ? [['kalk', 'Kalkulator']] : [])].map(([k, l]) => `<button type="button" class="${plMode===k ? 'on' : ''}" data-pl-mode="${k}">${l}</button>`).join('')}</div>
+        ${plMode==='kalk' && P().manage ? plKalkMode() : plMode==='koszty' ? plCostsMode() : `<div class="seg mt-tabs"><button type="button" class="${mtTab==='routes' ? 'on' : ''}" data-mt-tab="routes">Trasy · ${nR}</button><button type="button" class="${mtTab==='clients' ? 'on' : ''}" data-mt-tab="clients">Klienci · ${nC}</button></div>
         ${mtTab==='routes' ? mtRoutesPanel() : mtClientsPanel()}`}
       </div>
     </aside>
@@ -1112,4 +1112,118 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-mt-all-on]'); if (!b) return;
   const r = mtPlan(b.dataset.mtAllOn); if (!r) return;
   mtWrite(() => mtSavePlan(r, {stops: mtStops(r).map(({off, ...x}) => x)})).then(() => toast('Wszyscy klienci aktywni'));
+});
+
+
+/* ---------- Kalkulator stawki (tylko kierownik floty) ----------
+   Skąd → (przez) → dokąd, km po drogach z serwera tras, opcjonalnie pusty powrót do miejsca startu.
+   Koszty jak w zakładce „Koszty” (spalanie klasy z rankingu, cena paliwa z kart, koszt auta na km, kierowca z przelicznikiem),
+   bez opłat drogowych. Wynik: cena za kurs i za km przy wybranej marży albo kwocie zysku. Ustawienia pamięta przeglądarka. */
+let plK = null, plKSeq = 0;
+function plKState(){
+  if (!plK){ try { plK = JSON.parse(localStorage.getItem('pl-kalk') || 'null'); } catch(_){}
+    plK = Object.assign({pts: [null, null, null], back: true, cls: 'pow25', res: {}, road: null}, plK || {}); plK.res = {}; }
+  return plK;
+}
+function plKSave(){ try { const {res, busy, ...keep} = plK; localStorage.setItem('pl-kalk', JSON.stringify(keep)); } catch(_){} }
+function plKDrvDef(){
+  const m = plCfg().drvMult, v = Object.values((typeof rtCfg==='function' ? rtCfg().routes : {}) || {}).map(r => Number(r.driver)).filter(n => n > 0);
+  return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length / m / 10) * 10 : 350;
+}
+function plKKey(k){ const P = k.pts.filter(Boolean); return P.length >= 2 ? P.map(p => p.lng.toFixed(5) + ',' + p.lat.toFixed(5)).join(';') + (k.back ? ';' + P[0].lng.toFixed(5) + ',' + P[0].lat.toFixed(5) : '') : ''; }
+async function plKRoute(){
+  const k = plKState(), key = plKKey(k); if (!key || (k.road && k.road.key===key) || k.busy===key) return;
+  k.busy = key; render();
+  let d = null;
+  for (let i = 0; i < 4 && !d; i++){
+    try { const x = await fetch(MT_OSRM[i % MT_OSRM.length] + key + '?overview=false', {signal: AbortSignal.timeout(20000)}); if (x.ok){ const j = await x.json(); if (j.code==='Ok' && j.routes && j.routes[0]) d = j.routes[0]; } } catch(_){}
+    if (!d && i < 3) await new Promise(r => setTimeout(r, [1500, 4000, 8000][i]));
+  }
+  k.busy = null;
+  if (d){ const legs = d.legs || [], nOut = k.pts.filter(Boolean).length - 1, sum = (a, f) => a.reduce((t, l) => t + l[f], 0);
+    const out = legs.slice(0, nOut), back = legs.slice(nOut);
+    k.road = {key, kmOut: sum(out, 'distance') / 1000, kmBack: sum(back, 'distance') / 1000, hOut: sum(out, 'duration') / 3600, hBack: sum(back, 'duration') / 3600}; }
+  else k.road = {key, err: true};
+  plKSave(); render();
+}
+function plKCalc(){
+  const k = plKState(), road = k.road && k.road.key===plKKey(k) && !k.road.err ? k.road : null;
+  const kmOut = k.km!=null && k.km!=='' ? Number(k.km) : road ? road.kmOut : null;
+  const kmBack = k.back ? (k.kmBack!=null && k.kmBack!=='' ? Number(k.kmBack) : road ? road.kmBack : (kmOut || 0)) : 0;
+  const calc = {km: kmOut || 0, extraKm: kmBack || 0, cls: k.cls, drvMode: 'kurs', drvRate: k.drv!=null && k.drv!=='' ? Number(k.drv) : plKDrvDef(), tolls: 0, other: 0};
+  if (k.lp100!=null && k.lp100!=='') calc.lp100 = Number(k.lp100);
+  if (k.price!=null && k.price!==''){ calc.priceSrc = 'reczna'; calc.price = Number(k.price); }
+  if (k.otherKm!=null && k.otherKm!=='') calc.otherKm = Number(k.otherKm);
+  if (k.profit!=null && k.profit!=='') calc.qProfit = Number(k.profit); else if (k.margin!=null && k.margin!=='') calc.margin = Number(k.margin);
+  const x = mtCalcData({id: '__kalk', name: 'Kalkulator', stops: [], via: [], calc});
+  const hDrive = road ? road.hOut + (k.back ? road.hBack : 0) : (kmOut ? (kmOut + kmBack) / 75 : 0);
+  const breaks = Math.floor(hDrive / 4.5), hTot = hDrive + breaks * 0.75;
+  return {k, road, kmOut, kmBack, x, hDrive, hTot, two: hDrive > 9};
+}
+function plKalkMode(){
+  const {k, road, kmOut, kmBack, x, hDrive, hTot, two} = plKCalc();
+  setTimeout(plKRoute, 0);
+  const nf = n => new Intl.NumberFormat('pl-PL', {maximumFractionDigits: 0}).format(Math.round(n));
+  const d2 = n => new Intl.NumberFormat('pl-PL', {minimumFractionDigits: 2, maximumFractionDigits: 2}).format(n);
+  const pt = (i, label, opt) => { const p = k.pts[i], r = k.res[i];
+    return `<div class="plk-pt"><label class="mt-lbl">${label}${opt ? ' <span class="muted small">(opcjonalnie)</span>' : ''}</label>
+      ${p ? `<div class="plk-sel"><span>${esc(p.label)}</span><button type="button" class="link" data-plk-clear="${i}">zmień</button></div>`
+        : `<input type="search" autocomplete="off" data-plk-q="${i}" placeholder="adres lub miejscowość, np. Berlin" value="${esc(k['q' + i] || '')}">
+        ${r && r.busy ? '<p class="muted small">Szukam…</p>' : r && r.list ? (r.list.length ? `<div class="plk-res">${r.list.map((o, j) => `<button type="button" data-plk-pick="${i}:${j}">${esc(o.label)}</button>`).join('')}</div>` : '<p class="muted small">Nic nie znaleziono – wpisz inaczej, np. samą miejscowość.</p>') : ''}`}</div>`; };
+  const big = (l, v, cls = '') => `<div class="pl-k ${cls}"><span>${l}</span><b>${v}</b></div>`;
+  const ok = x.cost > 0 && kmOut > 0;
+  const roadTxt = k.busy ? 'Liczę km po drogach…' : k.road && k.road.err && k.road.key===plKKey(k) ? 'Serwer tras nie odpowiada – wpisz km ręcznie.' : '';
+  return `<div class="plk">
+    ${pt(0, 'Skąd')}${pt(1, 'Przez', true)}${pt(2, 'Dokąd')}
+    <label class="check small"><input type="checkbox" data-plk="back" ${k.back ? 'checked' : ''}> Pusty powrót do miejsca startu</label>
+    <label class="mt-f"><span>Km kursu${road && (k.km==null || k.km==='') ? ' <span class="muted small">(po drogach)</span>' : ''}</span><span class="mt-fi"><input type="text" inputmode="decimal" data-plk="km" value="${k.km!=null && k.km!=='' ? esc(String(k.km)) : ''}" placeholder="${road ? nf(road.kmOut) : 'wpisz'}"><em>km</em></span></label>
+    ${k.back ? `<label class="mt-f"><span>Km powrotu</span><span class="mt-fi"><input type="text" inputmode="decimal" data-plk="kmBack" value="${k.kmBack!=null && k.kmBack!=='' ? esc(String(k.kmBack)) : ''}" placeholder="${road ? nf(road.kmBack) : kmOut ? nf(kmOut) : 'wpisz'}"><em>km</em></span></label>` : ''}
+    ${roadTxt ? `<p class="muted small">${roadTxt}</p>` : ''}
+    <label class="mt-f"><span>Auto</span><select data-plk="cls">${WCLS.map(([c, l]) => `<option value="${c}" ${k.cls===c ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="mt-f"><span>Marża</span><span class="mt-fi"><input type="text" inputmode="decimal" data-plk="margin" value="${k.margin!=null && k.margin!=='' ? esc(String(k.margin)) : ''}" placeholder="${plCfg().margin}" ${k.profit ? 'disabled' : ''}><em>%</em></span></label>
+    <label class="mt-f"><span>albo zysk na kursie</span><span class="mt-fi"><input type="text" inputmode="decimal" data-plk="profit" value="${k.profit!=null && k.profit!=='' ? esc(String(k.profit)) : ''}" placeholder="zamiast marży"><em>zł</em></span></label>
+    <div class="pl-sum">${ok ? `<div class="pl-kpis">${big('Cena za kurs (netto)', zl(Math.round(x.qPrice)), 'ok')}${big('Cena za km', d2(x.qPrice / (kmOut + kmBack)) + ' zł')}${big('Koszt kursu', zl(Math.round(x.cost)))}${big('Zysk', zl(Math.round(x.qPrice - x.cost)), x.qPrice - x.cost >= 0 ? 'ok' : 'bad')}</div>
+      <p class="muted small plk-info">${nf(kmOut + kmBack)} km${kmBack ? ` (w tym powrót ${nf(kmBack)} km)` : ''} · jazda ok. ${d2(hDrive).replace(/,00$/, '')} h, z przerwami ok. ${d2(hTot).replace(/,00$/, '')} h · ${two ? '<b>ponad 9 h jazdy – 2 kierowców albo nocleg</b>' : '1 kierowca'}</p>
+      <p class="muted small">Cena za km liczona od wszystkich km${kmBack ? ' (z powrotem)' : ''}. Bez opłat drogowych.</p>`
+      : '<p class="muted">Wybierz skąd i dokąd (albo wpisz km), a policzę cenę.</p>'}</div>
+    <details class="pl-more" ${k.more ? 'open' : ''} data-plk-more><summary>Więcej</summary>
+      <label class="mt-f"><span>Spalanie</span><span class="mt-fi"><input type="text" inputmode="decimal" data-plk="lp100" value="${k.lp100 ?? ''}" placeholder="${d2(x.v('lp100'))}"><em>l/100</em></span></label>
+      <label class="mt-f"><span>Cena paliwa netto</span><span class="mt-fi"><input type="text" inputmode="decimal" data-plk="price" value="${k.price ?? ''}" placeholder="${x.pricePln!=null ? d2(x.pricePln) : ''}"><em>zł/l</em></span></label>
+      <label class="mt-f"><span>Kierowca na rękę za kurs</span><span class="mt-fi"><input type="text" inputmode="decimal" data-plk="drv" value="${k.drv ?? ''}" placeholder="${plKDrvDef()}"><em>zł</em></span></label>
+      <label class="mt-f"><span>Koszty auta (leasing, OC, serwis)</span><span class="mt-fi"><input type="text" inputmode="decimal" data-plk="otherKm" value="${k.otherKm ?? ''}" placeholder="${d2(x.v('otherKm'))}"><em>zł/km</em></span></label>
+      ${ok ? `<div class="mt-calc">${[['Paliwo', x.fuel], ['Auto', x.car], [`Kierowca (× ${String(x.mult).replace('.', ',')})`, x.drv]].map(([l, n]) => `<div class="mt-cr"><span>${l}</span><b>${zl(Math.round(n))}</b></div>`).join('')}</div>` : ''}
+    </details>
+    <div class="mt-row"><button type="button" class="small" data-plk-reset>Wyczyść</button><button type="button" class="small primary" data-plk-copy ${ok ? '' : 'disabled'}>Kopiuj wycenę</button></div>
+  </div>`;
+}
+let plKT = null;
+document.addEventListener('input', e => {
+  const t = e.target; if (!t.dataset) return;
+  if (t.dataset.plkQ!=null){ const k = plKState(), i = Number(t.dataset.plkQ); k['q' + i] = t.value; clearTimeout(plKT);
+    if (t.value.trim().length < 3){ delete k.res[i]; return; }
+    plKT = setTimeout(async () => { k.res[i] = {busy: true}; const sel = t.selectionStart; render(); const inp = document.querySelector(`[data-plk-q="${i}"]`); if (inp){ inp.focus(); try { inp.setSelectionRange(sel, sel); } catch(_){} }
+      let list = []; try { list = (await mtGeocode(t.value.trim())).res.slice(0, 5); } catch(_){}
+      k.res[i] = {list}; render(); const inp2 = document.querySelector(`[data-plk-q="${i}"]`); if (inp2){ inp2.focus(); const n = inp2.value.length; try { inp2.setSelectionRange(n, n); } catch(_){} } }, 600);
+    return; }
+});
+document.addEventListener('change', e => {
+  const t = e.target; if (!t.dataset || t.dataset.plk==null) return;
+  const k = plKState(), f = t.dataset.plk;
+  k[f] = t.type==='checkbox' ? t.checked : t.tagName==='SELECT' ? t.value : (t.value.trim()==='' ? '' : (rtNum(t.value) ?? ''));
+  if (f==='profit' && k.profit!=='' ) k.margin = '';
+  plKSave(); render(); if (f==='back') plKRoute();
+});
+document.addEventListener('toggle', e => { if (e.target.dataset && 'plkMore' in e.target.dataset) plKState().more = e.target.open; }, true);
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-plk-pick],[data-plk-clear],[data-plk-reset],[data-plk-copy]'); if (!b) return;
+  const k = plKState(), d = b.dataset;
+  if (d.plkPick){ const [i, j] = d.plkPick.split(':').map(Number), o = k.res[i] && k.res[i].list && k.res[i].list[j]; if (!o) return;
+    k.pts[i] = {label: o.label, lat: o.lat, lng: o.lng}; delete k.res[i]; k['q' + i] = ''; k.km = ''; k.kmBack = ''; plKSave(); render(); plKRoute(); return; }
+  if (d.plkClear!=null){ k.pts[Number(d.plkClear)] = null; k.km = ''; k.kmBack = ''; plKSave(); render(); return; }
+  if (d.plkReset!=null){ plK = {pts: [null, null, null], back: true, cls: k.cls, res: {}, road: null}; plKSave(); render(); return; }
+  if (d.plkCopy!=null){ const {kmOut, kmBack, x} = plKCalc(); if (!x.qPrice) return;
+    const P = k.pts.filter(Boolean).map(p => p.label.split(',')[0] + (p.label.split(',').length > 2 ? ', ' + p.label.split(',').slice(-2, -1)[0].trim() : ''));
+    const txt = `Wycena transportu${P.length >= 2 ? ': ' + P.join(' → ') : ''}\n${new Intl.NumberFormat('pl-PL').format(Math.round(kmOut + kmBack))} km${kmBack ? ' (z powrotem)' : ''}, bus ${k.cls==='do25' ? 'do 2,5 t' : 'do 3,5 t'}\nCena: ${zl(Math.round(x.qPrice))} netto (${new Intl.NumberFormat('pl-PL', {minimumFractionDigits: 2, maximumFractionDigits: 2}).format(x.qPrice / (kmOut + kmBack))} zł/km)`;
+    try { await navigator.clipboard.writeText(txt); toast('Skopiowano wycenę'); } catch(_){ toast('Nie udało się skopiować – zaznacz tekst ręcznie'); }
+    return; }
 });

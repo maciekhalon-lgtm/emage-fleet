@@ -2489,3 +2489,14 @@ details.pl-more>summary::before{content:'▸ ';color:var(--muted)}
 details.pl-more[open]>summary::before{content:'▾ '}
 /* stopka nie pływa nad mapą (Planer tras, mapa kierowcy) */
 .shell.planner .site-foot,.main:has(.dmap) .site-foot{display:none}
+/* Planer → Kalkulator stawki */
+.plk{display:grid;gap:8px}
+.plk-pt{display:grid;gap:4px}
+.plk-pt input{width:100%}
+.plk-sel{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--sunk);border-radius:var(--r-sm);padding:8px 10px;font-size:14px}
+.plk-sel span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plk-res{display:grid;border:1px solid var(--line);border-radius:var(--r-sm);overflow:hidden}
+.plk-res button{background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;text-align:left;padding:8px 10px;font-size:13px;min-height:0;justify-content:flex-start}
+.plk-res button:last-child{border-bottom:0}
+.plk-res button:hover{background:var(--sunk)}
+.plk-info{margin:8px 0 0}
