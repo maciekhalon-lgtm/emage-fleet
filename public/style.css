@@ -2487,3 +2487,5 @@ details.pl-more>summary{cursor:pointer;font-weight:700;font-size:14px;padding:6p
 details.pl-more>summary::-webkit-details-marker{display:none}
 details.pl-more>summary::before{content:'▸ ';color:var(--muted)}
 details.pl-more[open]>summary::before{content:'▾ '}
+/* stopka nie pływa nad mapą (Planer tras, mapa kierowcy) */
+.shell.planner .site-foot,.main:has(.dmap) .site-foot{display:none}
