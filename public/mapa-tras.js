@@ -792,7 +792,7 @@ function mtCostPanel(r){
     ${inp('tolls', 'Opłaty drogowe i winiety', M + '/kurs', '0')}
     ${inp('revRate', 'Stawka', x.v('revMode')==='km' ? M + '/km' : M + '/kurs', 'wpisz')}
     </div>
-    <details class="pl-more" ${plMoreOpen ? 'open' : ''} data-pl-fold="more"><summary>Więcej ustawień</summary>
+    <details class="pl-more" ${plMoreOpen ? 'open' : ''} data-pl-sec="more"><summary>Więcej ustawień</summary>
     <p class="muted small">Szare liczby to wartości z danych systemu – wpisz własne, żeby je zastąpić.</p>
     <h5 class="mt-h">Waluta</h5>
     ${sel('cur', 'Wycena w', [['PLN', 'złotych (zł)'], ['EUR', 'euro (€)']])}
@@ -825,7 +825,7 @@ function mtCostPanel(r){
     ${inp('feeOther', 'Inne dopłaty kontrahenta (załadunek, postój…)', M + '/kurs', '0')}
     ${inp('trips', 'Kursów w miesiącu', 'kursów', x.rt ? 'z grafiku' : 'wpisz')}
     </details>
-    <details class="pl-more" ${plBreakOpen ? 'open' : ''} data-pl-fold="break"><summary>Rozbicie kosztu</summary><div class="mt-calc" id="mt-calc-res">${mtCostResults(x)}</div></details>`;
+    <details class="pl-more" ${plBreakOpen ? 'open' : ''} data-pl-sec="break"><summary>Rozbicie kosztu</summary><div class="mt-calc" id="mt-calc-res">${mtCostResults(x)}</div></details>`;
 }
 /* wynik kursu na górze: 4 liczby + pasek podziału kosztu */
 let plMoreOpen = false, plBreakOpen = false, plCmpOpen = false;
@@ -838,8 +838,8 @@ function mtCostSummary(x){
     <div class="pl-leg">${parts.map(p => `<span><i class="pl-${p[2]}"></i>${p[0]} ${zl(Math.round(p[1]))}</span>`).join('')}</div>` : ''}
     ${x.profit==null ? '<p class="muted small">Wpisz stawkę, żeby zobaczyć zysk.</p>' : ''}`;
 }
-document.addEventListener('toggle', e => { const d = e.target; if (!d.dataset || !d.dataset.plFold) return; const o = d.open;
-  if (d.dataset.plFold==='more') plMoreOpen = o; else if (d.dataset.plFold==='break') plBreakOpen = o; else if (d.dataset.plFold==='cmp') plCmpOpen = o; }, true);
+document.addEventListener('toggle', e => { const d = e.target; if (!d.dataset || !d.dataset.plSec) return; const o = d.open;
+  if (d.dataset.plSec==='more') plMoreOpen = o; else if (d.dataset.plSec==='break') plBreakOpen = o; else if (d.dataset.plSec==='cmp') plCmpOpen = o; }, true);
 function mtCostResults(x){
   const nf = n => n==null ? '—' : new Intl.NumberFormat('pl-PL', {maximumFractionDigits: 2}).format(n);
   const eu = n => x.cur==='EUR' && n!=null && x.R ? ` <span class="muted small">${new Intl.NumberFormat('pl-PL', {maximumFractionDigits: 0}).format(Math.round(n / x.R))} €</span>` : '';
@@ -947,7 +947,7 @@ function plCostsMode(){
   const rows = R.map(r => ({r, x: mtCalcData(r)}));
   return plPicker() + (sel ? mtCostPanel(sel) + `<div class="mt-row"><span class="muted small">${mtLinked(sel) ? `Przypisana do trasy <b>${esc(mtLinked(sel).code)}</b>.` : 'Nieprzypisana do trasy.'}</span><button type="button" class="small primary" data-pl-assign ${mtCalcData(sel).cost ? '' : 'disabled'}>Przypisz do trasy…</button></div>
 ` : '') + `
-    <details class="pl-more" ${plCmpOpen ? 'open' : ''} data-pl-fold="cmp"><summary>Porównanie tras</summary>
+    <details class="pl-more" ${plCmpOpen ? 'open' : ''} data-pl-sec="cmp"><summary>Porównanie tras</summary>
     <p class="muted small">Zaznacz trasy, z których ma się policzyć średnia stawka.</p>
     <div class="tablewrap"><table class="pl-cmp"><thead><tr><th><input type="checkbox" data-pl-all aria-label="Zaznacz wszystkie" ${R.length && R.every(r => plSel.has(r.id)) ? 'checked' : ''}></th><th>Trasa</th><th class="r">Km</th><th class="r">Koszt kursu</th><th class="r">zł/km</th><th class="r">Przychód</th><th class="r">Marża</th></tr></thead><tbody>
     ${rows.map(({r, x}) => `<tr class="click ${r.id===mtActive ? 'sel' : ''}" data-pl-row="${esc(r.id)}"><td><input type="checkbox" data-pl-sel="${esc(r.id)}" aria-label="Licz do stawki ogólnej" ${plSel.has(r.id) ? 'checked' : ''}></td><td><b>${esc(r.name)}</b>${mtLinked(r) ? ` <span class="pill info">${esc(mtLinked(r).code)}</span>` : ''}</td><td class="r num">${plFmt(Math.round(x.kmAll))}</td><td class="r num">${x.cost ? zl(Math.round(x.cost)) : '—'}</td><td class="r num">${x.perKm!=null ? plFmt(Math.round(x.perKm * 100) / 100) : '—'}</td><td class="r num">${x.rev!=null ? zl(Math.round(x.rev)) : '—'}</td><td class="r">${x.margin!=null ? `<span class="pill ${x.margin < 0 ? 'bad' : x.margin < 0.1 ? 'warn' : 'ok'}">${Math.round(x.margin * 100)}%</span>` : '—'}</td></tr>`).join('')}</tbody></table></div>
