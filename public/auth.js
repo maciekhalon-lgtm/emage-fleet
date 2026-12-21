@@ -102,7 +102,7 @@ async function startSession(user, force = false){
     // brak zasięgu: dane z ostatniej synchronizacji, wpisy idą do kolejki
     me = snap.me; Object.assign(names, snap.names || {});
     Object.entries(snap.S || {}).forEach(([c, v]) => { S[c] = v; got[c] = true; });
-    db = dbApi; assetsNS = storageApi; dbState = 'offline';
+    db = dbApi; assetsNS = storageApi; dbState = 'offline'; await refreshOfflineCount();
     setSync('err', 'Brak zasięgu – dane z ' + new Date(snap.at).toLocaleString('pl-PL', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}));
     route(); return;
   }

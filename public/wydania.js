@@ -154,7 +154,7 @@ async function saveHandover({id, kind, vehicleId, minKm, items}){
   if (kind==='return' && !navigator.onLine){
     const iss = $('#ho-issue')?.checked ? {title: $('#ho-note').value.trim().slice(0, 120), description: $('#ho-note').value.trim(), severity: $('#ho-sev').value} : null;
     if (iss && !iss.title){ $('#ho-note').focus(); return warn('Opisz usterkę w polu „Uwagi po dniu pracy”.'); }
-    await queueOffline('return', {bookingId: id, vehicleId, rec: {km: kmV, fuel: ($('#ho-fuel') ? $('#ho-fuel').value : null), note: $('#ho-note').value.trim(), at: today(), photos: [], by: myId, home, place}, issue: iss}, filesOf('ho'));
+    if(!await queueOffline('return', {bookingId: id, vehicleId, rec: {km: kmV, fuel: ($('#ho-fuel') ? $('#ho-fuel').value : null), note: $('#ho-note').value.trim(), at: today(), photos: [], by: myId, home, place}, issue: iss}, filesOf('ho')))return;
     const bk = byId('bookings', id); if (bk) bk.returned = {km: kmV, fuel: ($('#ho-fuel') ? $('#ho-fuel').value : null), note: $('#ho-note').value.trim(), at: today(), photos: [], by: myId, home, place};   // od razu widać, że auto zdane
     closeForm(); render(); return toast('Brak zasięgu – zdanie auta zapisze się samo po odzyskaniu sieci');
   }

@@ -386,7 +386,7 @@ function bookingCheck(){
   if (!msg && r && r.tacho && veh && !veh.hasTacho) msg = `Uwaga: trasa ${r.code} wymaga tachografu, a ${veh.plate} nie ma tachografu. Możesz zapisać – to tylko informacja.`;
   w.textContent=msg; w.hidden=!msg;
 }
-function closeForm(){ $('#dlg-save').hidden = false; $('#scrim').hidden = true; $('#dialog').classList.remove('dlg-wide'); editing = null; $('#dlg-save').textContent = 'Zapisz'; $('#dialog').removeEventListener('input', bookingCheck); $('#dialog').removeEventListener('input', costFxUi); $('#dialog').removeEventListener('input', svcUi); $('#dialog').removeEventListener('input', dlDoneUi); }
+function closeForm(){ if(editing?.col==='import') { importVersion++; $('#dlg-save').disabled=false; } $('#dlg-save').hidden = false; $('#scrim').hidden = true; $('#dialog').classList.remove('dlg-wide'); editing = null; $('#dlg-save').textContent = 'Zapisz'; $('#dialog').removeEventListener('input', bookingCheck); $('#dialog').removeEventListener('input', costFxUi); $('#dialog').removeEventListener('input', svcUi); $('#dialog').removeEventListener('input', dlDoneUi); }
 
 $('#dialog').addEventListener('submit', async e => {
   e.preventDefault();
@@ -461,6 +461,7 @@ $('#dialog').addEventListener('submit', async e => {
 
   }
   data.updatedAt = new Date().toISOString();
+  const operation=col==='costs' && !id && P().costs==='own' ? (editing.operation ||= newId()) : null;
   if (!id && myId) data.createdBy = myId;
   if (myId) data.updatedBy = myId;
   const btn = $('#dlg-save'); btn.disabled = true;
@@ -471,7 +472,7 @@ $('#dialog').addEventListener('submit', async e => {
       catch(err){ toast(err.code==='bad_type' ? 'Dozwolone są pliki PDF i zdjęcia (JPG, PNG, WebP)' : err.code==='too_big' ? 'Plik jest większy niż 20 MB' : err.code==='no_assets' || err.code==='not_granted' ? 'Pliki mogą dodawać osoby z poziomem Edytor' : 'Nie udało się wgrać pliku'); return; }
     }
     if (col==='costs' && base.mode){ try { localStorage.setItem(FUEL_PREFS, JSON.stringify({currency: data.currency, station: base.mode==='quick' ? data.station || '' : fuelPrefs().station || ''})); } catch(_){} }
-    if (col==='costs' && !id && P().costs==='own' && !navigator.onLine){ await queueOffline('cost', {data}, filesOf('f-costs')); closeForm(); toast('Brak zasięgu – zapisze się samo po odzyskaniu sieci'); return; }
+    if (col==='costs' && !id && P().costs==='own' && !navigator.onLine){ if(!await queueOffline('cost', {data,operation}, filesOf('f-costs')))return; closeForm(); toast('Brak zasięgu – zapisze się samo po odzyskaniu sieci'); return; }
     if (fields.some(f => f.t==='photos')){
       const ids = await uploadPhotos('f-'+col, (data.photos||[]).length);
       if (ids === null) return;
@@ -502,7 +503,7 @@ $('#dialog').addEventListener('submit', async e => {
         rn = {...editing.renew, date: data.lastDoneDate || today(), km: data.lastDoneKm || null, svc: !!($('#rn-svc') && $('#rn-svc').checked)};
       }
     }
-    const ref = id ? db.collection(col).doc(id) : db.collection(col).doc();
+    const ref = db.collection(col).doc(id || operation || undefined);
     await ref.set(data);
     let okMsg = '';
     if (col==='bookings' && !id && repeatUntil && repeatUntil > data.from){   // ten sam przydział w kolejne dni robocze (bez sobót, niedziel i zajętych dni)
@@ -530,7 +531,7 @@ $('#dialog').addEventListener('submit', async e => {
     }
     closeForm(); toast(okMsg || (id ? 'Zapisano zmiany' : 'Dodano'));
   } catch(err){
-    if (col==='costs' && !id && P().costs==='own' && isNetErr(err)){ await queueOffline('cost', {data}, filesOf('f-costs')); closeForm(); toast('Brak zasięgu – zapisze się samo po odzyskaniu sieci'); return; }
+    if (col==='costs' && !id && P().costs==='own' && isNetErr(err)){ if(!await queueOffline('cost', {data,operation}, filesOf('f-costs')))return; closeForm(); toast('Brak zasięgu – zapisze się samo po odzyskaniu sieci'); return; }
     handleWriteErr(err);
   }
   finally { btn.disabled = false; }

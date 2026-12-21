@@ -39,7 +39,7 @@ const FIELDS = {
   wbRecipients: {whName:'wh_name', whAddress:'wh_address'},
   kmAssign: {vehicleId:'vehicle_id', driverId:'driver_id', whoName:'who_name'},
   transportOrders: {refNo:'ref_no', partyName:'party_name', partyNip:'party_nip', partyAddress:'party_address', partyContact:'party_contact', weightKg:'weight_kg', loadingMeters:'loading_meters', paymentDays:'payment_days', vehicleId:'vehicle_id', driverId:'driver_id', carrierPlates:'carrier_plates', carrierDriver:'carrier_driver', planId:'plan_id', waybillId:'waybill_id', updatedAt:'updated_at'},
-  parts: {minQty:'min_qty', vehicleIds:'vehicle_ids'},
+  parts: {substituteGroup:'substitute_group', minQty:'min_qty', vehicleIds:'vehicle_ids'},
   partMoves: {partId:'part_id', vehicleId:'vehicle_id', mechReportId:'mech_report_id'},
   palletMoves: {bookingId:'booking_id', vehicleId:'vehicle_id', driverId:'driver_id', routeId:'route_id'},
   fuelFills: {vehicleId:'vehicle_id', driverId:'driver_id', pctBefore:'pct_before', pctAfter:'pct_after', costId:'cost_id', cardRowId:'card_row_id', alertedAt:'alerted_at', askedAt:'asked_at', askedBy:'asked_by', decidedBy:'decided_by', decidedAt:'decided_at'},
@@ -91,7 +91,7 @@ const WRITABLE = {
   wbRecipients: ['id','name','address','regon','nip','wh_name','wh_address'],
   kmAssign: ['id','vehicle_id','day','km','driver_id','who_name','purpose','note'],
   transportOrders: ['id','kind','status','date','ref_no','party_name','party_nip','party_address','party_contact','stops','goods','pallets','weight_kg','loading_meters','price','currency','payment_days','vehicle_id','driver_id','carrier_plates','carrier_driver','terms','note','plan_id','waybill_id'],
-  parts: ['id','name','code','unit','min_qty','models','vehicle_ids','supplier','price','note','active'],
+  parts: ['id','substitute_group','name','code','unit','min_qty','models','vehicle_ids','supplier','price','note','active'],
   partMoves: ['id','part_id','date','kind','qty','vehicle_id','price','note'],
   palletMoves: ['id','date','kind','eur','jedn','booking_id','vehicle_id','driver_id','route_id','recipient','note'],
   fuelFills: ['id','status','asked_at','asked_by','decided_by','decided_at'],
@@ -251,6 +251,11 @@ const syncEl = () => $('#sync');
 function setSync(cls, txt){ const el = syncEl(); if (!el) return; el.className = 'sync '+cls; el.querySelector('span').textContent = txt; el.title = txt; }
 
 S.fuelAll = [];
+const refreshErrors=new Set(), refreshTimes=new Map();
+function readFailure(col,err){
+  if(col in OPT && ['42P01','PGRST205'].includes(err.code)){ OPT[col]=false; got[col]=true; refreshErrors.delete(col);return; }
+  refreshErrors.add(col); schedule();
+}
 async function refresh(col){
   const table = TABLES[col]; if (!table) return;
   if ((col==='members' || col==='crewChanges' || col==='fuelCardImports' || col==='fuelCardRows' || col==='fleetCosts') && !P().manage) return;
@@ -263,17 +268,18 @@ async function refresh(col){
   if (col==='mechReports' && !P().manage && !P().service && !P().mechanic){ got[col] = true; return; }
   if (col==='planCalc' && !P().manage){ got[col] = true; return; }
   if (col==='workEvents'){   // karta pracy: wpisy wczytuje widok (kierowca + miesiąc); tu tylko sprawdzamy, czy tabela jest
-    const {error} = await sb.from(table).select('id').limit(1); got[col] = true; OPT[col] = !error; S[col] = []; if (typeof wcCache!=='undefined') wcCache.clear(); return; }
+    const {error} = await sb.from(table).select('id').limit(1); if(error){readFailure(col,error);return;} refreshErrors.delete(col); refreshTimes.set(col,Date.now()); got[col]=true; OPT[col]=true; S[col] = []; if (typeof wcCache!=='undefined') wcCache.clear(); return; }
   if ((col==='waybills' || col==='wbRecipients') && !P().manage && !canDrive()){ got[col] = true; return; }   // kierowca z Magazynem DOM widzi swoje listy (baza filtruje – migracja 091)
   if (col==='kmAssign' && !P().manage){ got[col] = true; return; }   // listy przewozowe – tylko kierownik floty   // koszty planów tras – tylko kierownictwo
   // Supabase oddaje najwyżej 1000 wierszy na zapytanie – pobieramy partiami aż do końca
   const key = col==='settings' ? 'key' : 'id', PAGE = 1000, data = [];
   for (let from = 0; ; from += PAGE){
     const {data: part, error} = await sb.from(table).select('*').order(key).range(from, from + PAGE - 1);
-    if (error){ got[col] = true; if (col in OPT) OPT[col] = false; if (col==='routeStops') stopsReady = false; if (col==='fleetCosts') fleetCostsReady = false; return; }
+    if(error){readFailure(col,error);return;}
     data.push(...(part || []));
     if (!part || part.length < PAGE) break;
   }
+  refreshErrors.delete(col); refreshTimes.set(col,Date.now());
   if (col==='routeStops') stopsReady = true;
   if (col==='fleetCosts') fleetCostsReady = true;
   if (col in OPT) OPT[col] = true;
@@ -291,7 +297,7 @@ async function refreshFuelAll(){
   const data = [];
   for (let from = 0; ; from += 1000){
     const {data: part, error} = await sb.rpc('fuel_fills').range(from, from + 999);
-    if (error) break;
+    if(error){readFailure('costs',error);return;}
     data.push(...(part || []));
     if (!part || part.length < 1000) break;
   }
@@ -333,11 +339,12 @@ async function refreshGpsEst(){
   try { const {data, error} = await sb.rpc('odo_gps_all'); if (error) return; S.gpsEst = new Map((data || []).map(r => [r.vehicle_id, {km: Number(r.km), day: r.day}])); } catch(_){}
 }
 async function loadAll(){
+  refreshErrors.clear();refreshTimes.clear();
   db = dbApi;
   setSync('', 'Wczytywanie danych…');
   const cols = [...COLS, ...(P().manage ? ['members'] : [])];
   await Promise.all([...cols.map(refresh), refreshNames(), refreshLog()]);
-  if (P().costs==='own') await refreshFuelAll();
+  if (P().costs==='own' && !cols.includes('costs')) await refreshFuelAll();
   refreshGpsEst();
   dbState = 'live'; setSync('live', 'Dane na żywo');
   if (typeof saveSnapshot==='function'){ saveSnapshot(); processQueue(); }

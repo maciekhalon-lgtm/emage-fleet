@@ -10,13 +10,14 @@ const IMPORT_COLS = {
   fuel:  ['napęd','naped','paliwo','rodzaj paliwa','silnik'],
   notes: ['uwagi','notatki','opis'],
 };
-let importRows = [];
+let importRows = [], importVersion = 0, importPending = false;
 const normHead = s => String(s||'').toLowerCase().replace(/[()*:]/g,'').replace(/\s+/g,' ').trim();
 const normPlate = s => String(s||'').toUpperCase().replace(/\s+/g,'');
 function normFuel(s){
   const t = String(s||'').toLowerCase();
   if (!t) return '';
-  if (/elektr|ev\b|bev/.test(t)) return 'Elektryczny';
+  if (/hybr|\b(?:p|m|f)?hev\b/.test(t)) return 'Hybryda';
+  if (/elektr|\b(?:b)?ev\b/.test(t)) return 'Elektryczny';
   if (/hybr|phev|hev/.test(t)) return 'Hybryda';
   if (/lpg|gaz/.test(t)) return 'LPG';
   if (/diesel|\bon\b|tdi|dci|hdi|crdi/.test(t)) return 'Diesel';
@@ -28,7 +29,9 @@ function impKm(v){
   if (typeof v==='number') return Number.isFinite(v) && v > 0 ? Math.round(v) : null;
   let s = String(v || '').replace(/[\s\u00a0]/g, '').replace(/km$/i, '');
   if (!s) return null;
-  if (/^\d{1,3}([.,]\d{3})+$/.test(s)) s = s.replace(/[.,]/g, '');          // separatory tysięcy
+  if (/^\d{1,3}(?:\.\d{3})+,\d+$/.test(s)) s=s.replace(/\./g,'').replace(',','.');
+  else if (/^\d{1,3}(?:,\d{3})+\.\d+$/.test(s)) s=s.replace(/,/g,'');
+  else if (/^\d{1,3}([.,]\d{3})+$/.test(s)) s = s.replace(/[.,]/g, '');          // separatory tysięcy
   else s = s.replace(',', '.');                                              // przecinek dziesiętny
   const n = Number(s); return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
 }
@@ -40,7 +43,7 @@ function prettyPlate(p){
 
 function openImport(){
   if (!canCreate('vehicles')) return;
-  importRows = [];
+  importRows = []; importVersion++; importPending=false;
   editing = {col:'import', id:null, base:{}, special: runImport};
   $('#dlg-title').textContent = 'Import pojazdów z Excela';
   $('#dlg-body').innerHTML = `
@@ -57,11 +60,16 @@ function openImport(){
 }
 
 async function readImportFile(e){
+  const version=++importVersion, picker=e.target; importRows=[]; importPending=true;
+  const active=()=>version===importVersion && picker===$('#imp-file');
+  const save=$('#dlg-save'); save.disabled=true;
+  try {
   const f = e.target.files && e.target.files[0]; if (!f) return;
   const box = $('#imp-preview'); box.innerHTML = '<span class="muted">Wczytywanie pliku…</span>';
   let X; try { X = await loadXLSX(); } catch(_){ box.innerHTML = '<span class="warnline">Nie udało się wczytać modułu Excel.</span>'; return; }
   try {
-    const wb = X.read(await f.arrayBuffer(), {type:'array'});
+    const bytes=await f.arrayBuffer(); if(!active()) return;
+    const wb = X.read(bytes, {type:'array',raw:true});
     const raw = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {defval:'', raw:true});
     if (!raw.length){ box.innerHTML = '<span class="warnline">Plik nie zawiera wierszy z danymi.</span>'; return; }
     const heads = Object.keys(raw[0]);
@@ -74,6 +82,7 @@ async function readImportFile(e){
       const g = k => map[k] ? String(r[map[k]]).trim() : '';
       const plate = prettyPlate(g('plate'));
       const row = {plate, make:g('make'), model:g('model'), year: Number(g('year'))||null, vin:g('vin').toUpperCase(), km: impKm(map.km ? r[map.km] : ''), fuel: normFuel(g('fuel')), notes:g('notes')};
+      if(g('km') && row.km===null && !/^0(?:[.,]0+)?$/.test(g('km'))) throw Error('Przebieg: '+plate);
       const key = normPlate(plate);
       row.state = !key ? 'skip' : seen.has(key) ? 'dup' : existing.has(key) ? 'update' : 'new';
       row.existing = existing.get(key) || null;
@@ -88,15 +97,18 @@ async function readImportFile(e){
       <div class="tablewrap imp-table"><table><thead><tr><th>Rejestracja</th><th>Pojazd</th><th class="r">Przebieg</th><th>Napęd</th><th></th></tr></thead><tbody>
       ${importRows.slice(0,50).map(r => `<tr><td>${plate(r.plate)}</td><td>${esc([r.make,r.model,r.year].filter(Boolean).join(' '))}</td><td class="r num">${km(r.km)}${r.kmLower ? ` <span class="pill off" title="W systemie jest ${esc(km(r.existing.km))} – przebiegu nie zmniejszamy">niższy – bez zmiany</span>` : ''}</td><td>${esc(r.fuel||'—')}</td><td>${r.state==='new'?'<span class="pill ok">nowy</span>':r.state==='update'?'<span class="pill info">aktualizacja</span>':'<span class="pill warn">pominięty</span>'}</td></tr>`).join('')}
       </tbody></table></div>${importRows.length>50?`<span class="sub muted">…i ${importRows.length-50} kolejnych</span>`:''}`;
-  } catch(_){ box.innerHTML = '<span class="warnline">Nie udało się odczytać pliku. Zapisz go jako .xlsx lub .csv i spróbuj ponownie.</span>'; importRows = []; }
+  } catch(err){ if(!active()) return; if(err.message?.startsWith('Przebieg: ')){importRows=[];box.textContent='Sprawdź przebieg pojazdu '+err.message.slice(10);return;} box.innerHTML = '<span class="warnline">Nie udało się odczytać pliku. Zapisz go jako .xlsx lub .csv i spróbuj ponownie.</span>'; importRows = []; }
+  } finally { if(active()){importPending=false; save.disabled=!importRows.length;} }
 }
 
 async function runImport(){
+  if(importPending || $('#dlg-save').disabled) return;
   const w = $('#dlg-warn');
   const upd = $('#imp-update').checked;
   const todo = importRows.filter(r => r.state==='new' || (upd && r.state==='update'));
   if (!todo.length){ w.textContent = importRows.length ? 'Nie ma nic do zaimportowania.' : 'Najpierw wybierz plik.'; w.hidden = false; return; }
   const btn = $('#dlg-save'); btn.disabled = true;
+  const picker=$('#imp-file'); picker.disabled=true;
   let done = 0;
   try {
     for (const r of todo){
@@ -108,7 +120,7 @@ async function runImport(){
     }
     closeForm(); toast(`Zaimportowano ${todo.length} ${isPlural(todo.length,'pojazd','pojazdy','pojazdów')}`);
   } catch(err){ handleWriteErr(err); toast(`Przerwano po ${done-1} z ${todo.length}`); }
-  finally { btn.disabled = false; btn.textContent = 'Zapisz'; }
+  finally { picker.disabled=false; btn.disabled = false; btn.textContent = 'Zapisz'; }
 }
 
 async function importTemplate(){

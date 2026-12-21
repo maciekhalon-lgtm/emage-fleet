@@ -31,7 +31,7 @@ function openMechReport(kind, refId){
     const btn = $('#dlg-save'); btn.disabled = true;
     try {
       const used = typeof partsReadUsed==='function' ? partsReadUsed() : [];
-      if (used.length && typeof partsUsedCheck==='function' && !partsUsedCheck(used, w)){ btn.disabled = false; return; }
+      if (used.length && typeof partsUsedCheck==='function' && !partsUsedCheck(used, w, vid)){ btn.disabled = false; return; }
       await db.collection('mechReports').doc().set({kind, refId, vehicleId: vid, title: String(title || '').slice(0, 200), doneDate: date, km: kmV, note: note || null, status: 'czeka', ...(used.length ? {parts: used} : {})});
       closeForm(); toast('Wysłano do potwierdzenia przez kierownika floty');
     } catch(err){ handleWriteErr(err); } finally { btn.disabled = false; }
@@ -73,21 +73,19 @@ async function mechDecide(id, ok, note){
 async function mechApprove(id){
   const r = byId('mechReports', id); if (!r) return;
   if (r.kind==='usterka'){
-    const i = byId('issues', r.refId);
     try {
-      if (i && i.status!=='naprawione'){
-        const note = [i.repairNote, `Mechanik ${fdate(r.doneDate)}${r.km ? ', ' + km(r.km) : ''}${r.note ? ': ' + r.note : ''}`].filter(Boolean).join(' · ').slice(0, 500);
-        await db.collection('issues').doc(i.id).update({status: 'naprawione', resolvedAt: r.doneDate, repairNote: note, updatedAt: new Date().toISOString(), ...(myId ? {updatedBy: myId} : {})});
-      }
-      await mechDecide(id, true); toast('Potwierdzono – usterka zamknięta');
+      const {error}=await sb.rpc('fleet_repair_095',{report_id:id,expected_parts:r.parts??null});
+      if(error) throw dbErr(error);
+      await Promise.all(['mechReports','issues','parts','partMoves'].map(refresh));
+      render(); toast('Potwierdzono – usterka zamknięta');
     } catch(err){ handleWriteErr(err); }
     return;
   }
   const d = byId('deadlines', r.refId);
   if (!d){ try { await mechDecide(id, true, 'termin już nie istnieje'); } catch(err){ handleWriteErr(err); } return; }
-  if (d.type==='Przegląd gwarancyjny' || d.type==='Koniec gwarancji'){   // osobny formularz gwarancji – potwierdzamy i otwieramy go
-    try { await mechDecide(id, true); } catch(err){ return handleWriteErr(err); }
+  if (d.type==='Przegląd gwarancyjny' || d.type==='Koniec gwarancji'){   // osobny formularz gwarancji – potwierdzenie dopiero po zapisie
     renew(d.id);
+    if(editing) { if(editing.renew)editing.renew.mechReport=id; else editing.pendingReport=id; }
     setTimeout(() => { const wd = $('#wd-d'), wk = $('#wd-k'); if (wd) wd.value = r.doneDate; if (wk && r.km){ wk.value = r.km; wk.dispatchEvent(new Event('input', {bubbles: true})); } }, 60);
     return;
   }

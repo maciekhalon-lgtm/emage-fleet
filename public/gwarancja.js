@@ -74,7 +74,13 @@ function openWarranty(vid){
   };
   $('#dlg-body').querySelectorAll('input').forEach(i => i.addEventListener('input', calc)); calc();
 }
+async function finishWarrantyReport(report){
+  if(!report)return true;
+  try {await mechDecide(report,true);return true;}
+  catch(err){closeForm();toast('Zapisano gwarancję, ale nie potwierdzono zgłoszenia. Sprawdź listę mechanika.');return false;}
+}
 async function saveWarranty(vid){
+  const report=editing?.pendingReport;
   const v = byId('vehicles', vid), warn = $('#dlg-warn'); warn.hidden = true;
   const num = id => { const x = $(id).value.trim(); return x==='' ? null : Number(x); };
   const endD = $('#wr-end').value || null, endK = num('#wr-endkm'), k = num('#wr-k'), r = num('#wr-r');
@@ -105,6 +111,7 @@ async function saveWarranty(vid){
         await db.collection('serviceEntries').doc().set({vehicleId: vid, date: ld, km: lk, description: WR_INSP, deadlineId: null, note: 'Wpisane przy ustawianiu gwarancji'});
     }
     await Promise.all(['deadlines','serviceEntries'].map(c => typeof refresh==='function' ? refresh(c) : null));
+    if(!await finishWarrantyReport(report))return;
     closeForm(); toast('Zapisano gwarancję');
   } catch(err){ handleWriteErr(err); }
   finally { btn.disabled = false; }
@@ -134,6 +141,7 @@ function openWarrantyDone(vid){
   setTimeout(() => { const k = $('#wd-k'); if (k){ k.focus(); k.select && k.select(); } }, 40);
 }
 async function saveWarrantyDone(vid){
+  const report=editing?.pendingReport;
   const v = byId('vehicles', vid), warn = $('#dlg-warn'); warn.hidden = true;
   const fail = t => { warn.textContent = t; warn.hidden = false; };
   const d = $('#wd-d').value, k = Number($('#wd-k').value) || 0, st = Number($('#wd-s').value) || 0, c = Number(String($('#wd-c').value).replace(',', '.')) || null;
@@ -153,6 +161,7 @@ async function saveWarrantyDone(vid){
       cost: c, note: $('#wd-n').value.trim() || null, deadlineId: ins ? ins.id : null, issueIds: [], oilChange: !!($('#wd-oil') && $('#wd-oil').checked)});
     await Promise.all(['deadlines','serviceEntries','costs','vehicles'].map(c => typeof refresh==='function' ? refresh(c) : null));
     const oilDl = $('#wd-oil') && $('#wd-oil').checked ? S.deadlines.find(x => x.vehicleId===vid && x.type==='Serwis olejowy') : null;
+    if(!await finishWarrantyReport(report))return;
     closeForm(); toast(`Zapisano przegląd – następny przy ${km(k + st)}${oilDl && oilDl.kmDue ? ` · olej następny przy ${km(oilDl.kmDue)}` : ''}`);
   } catch(err){ handleWriteErr(err); }
   finally { btn.disabled = false; }

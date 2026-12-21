@@ -7,3 +7,5 @@ create table storage.buckets (id text primary key, name text, public bool, file_
 create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid);
 alter table storage.objects enable row level security;
 grant usage on schema auth, storage, public to authenticated;
+
+do $$ begin create role anon nologin; exception when duplicate_object then null; end $$;

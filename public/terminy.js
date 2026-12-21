@@ -126,13 +126,17 @@ function dlDoneUi(e){
     : (doneKm || doneDate ? 'Następny termin liczy się od ostatniego wykonania + cykl.' : 'Wpisz, kiedy i przy jakim przebiegu ostatnio wykonano – następny termin policzy się sam.');
 }
 async function renewAfterSave(rn, deadlineId){
-  if (rn.mechReport && typeof mechDecide==='function'){ try { await mechDecide(rn.mechReport, true); } catch(e){ handleWriteErr(e); } }
-  if (!rn.svc) return rn.mechReport ? ' (potwierdzone zgłoszenie mechanika)' : '';
-  if ((rn.type==='Wymiana rozrządu' || rn.type==='Serwis olejowy') && !rn.km) return '';
+  let decision='';
+  if (rn.mechReport){
+    try {await mechDecide(rn.mechReport,true);decision=' (potwierdzone zgłoszenie mechanika)';}
+    catch(err){decision=' (nie potwierdzono zgłoszenia mechanika — sprawdź listę zgłoszeń)';}
+  }
+  if (!rn.svc) return decision;
+  if ((rn.type==='Wymiana rozrządu' || rn.type==='Serwis olejowy') && !rn.km) return decision;
   await db.collection('serviceEntries').doc().set({vehicleId: rn.vehicleId, date: rn.date, km: rn.km || null, description: rn.type,
     timingChange: rn.type==='Wymiana rozrządu', oilChange: rn.type==='Serwis olejowy', deadlineId, issueIds: []});
   await Promise.all(['serviceEntries', 'deadlines', 'vehicles', 'costs'].map(refresh));
-  return ' i dodano wpis w książce serwisowej';
+  return ' i dodano wpis w książce serwisowej'+decision;
 }
 
 

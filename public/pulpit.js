@@ -117,6 +117,9 @@ function attentionItems(serviceOnly){
       la.vehicles.forEach(x => out.push({w: x.over ? 2 : 3, html: attRow(x.over ? 'bad' : 'warn', x.v.id, x.over ? 'Limit kosztów przekroczony' : 'Blisko limitu kosztów', `${zl(x.sum)} z ${zl(x.lim)} w tym miesiącu`, `<button class="small ghost" data-go="raporty">Raporty</button>`)}));
     }
   }
+  if(P().manage && partsOn()) for(const p of partsLow()){
+    out.push({w:3,k:'part',html:attRow('warn','','Zamów część',esc(partLabel(p))+' · '+esc(qtyTxt(p.stock,p.unit)),'<a class="btn small" href="#magazyn">Magazyn części</a>')});
+  }
   return out.sort((a, b) => a.w - b.w);
 }
 let attAll = false;
@@ -208,12 +211,12 @@ function viewDashboard(){
   const att = attentionItems(false).filter(x => x.k!=='data').length;
   const kp = [
     kpi({label:'W trasie', icon:'truck', cls:'info', value: inUse, small: '/' + active.length, bar:[[pct(inUse, n), 'info']], foot: `${planned ? `${planned} ${isPlural(planned,'czeka','czekają','czeka')} na przejęcie · ` : ''}${free} wolnych · ${svc + stop} w serwisie`, go:'przydzial'}),
-    kpi({label:'Wymaga uwagi', icon:'alert', cls: att ? 'bad' : 'ok', value: att, bar:[], foot: att ? 'blokady, terminy, usterki, tankowania' : 'wszystko w porządku', go:'pulpit'}),
+    kpi({label:'Wymaga uwagi', icon:'alert', cls: att ? 'bad' : 'ok', value: att, bar:[], foot: att ? 'blokady, terminy, usterki, części i tankowania' : 'wszystko w porządku', go:'pulpit'}),
     kpi({label:'Koszty – ' + MONTHS_FULL[Number(m.slice(5)) - 1], icon:'fuel', cls:'acc', value: zl(mc).replace(/\s?zł/, ''), small:' zł', bar: fb ? [[pct(mc, fb), mc > fb ? 'bad' : 'acc']] : [], foot: fb ? `${Math.round(mc / fb * 100)}% budżetu ${zl(fb)}` : 'netto, wszystkie auta', go:'koszty'}),
   ].join('');
   const myCar = canDrive() && typeof myActive==='function' ? myActive() : null;
   const myCarTile = myCar ? `<a class="tile" href="#moje"><span class="t-ic">${ic('key')}</span><span class="t-txt"><b>Prowadzisz ${esc(byId('vehicles', myCar.vehicleId)?.plate || '')}</b><span>Przejęte ${fdate(myCar.pickup.at)} · zatankuj albo zdaj pojazd w „Moje auto”</span></span>${ic('chev','chev')}</a>` : '';
-  return `<div class="section dash">${head}${sinceLastVisit()}${typeof mechPanel==='function' ? mechPanel() : ''}${typeof partsDash==='function' ? partsDash() : ''}${myCarTile}<div class="kpis k3">${kp}</div>
+  return `<div class="section dash">${head}${sinceLastVisit()}${typeof mechPanel==='function' ? mechPanel() : ''}${myCarTile}<div class="kpis k3">${kp}</div>
     <div class="dgrid"><div class="dcol">${attentionCard(false)}</div>
     <div class="dcol">${fleetNowCard()}</div></div></div>`;
 }
