@@ -119,21 +119,51 @@ function openPartMove(kind, partId){
 }
 
 /* ---------- mechanik: użyte części w zgłoszeniu „Wykonane / Naprawione” ---------- */
+/* zamienniki = aktywne części o tej samej nazwie (np. FILTR OLEJU IVECO 2.3: 2995811 i LS386) – osobne pozycje, osobne stany */
+const partKey = p => String(p.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+const partSubs = p => S.parts.filter(x => x.active!==false && x.id!==p.id && partKey(x)===partKey(p));
+const partLabel = p => `${p.name}${p.code ? ' (' + p.code + ')' : ''}`;
 function partsPicker(vid, pre){
   if (!partsOn() || !S.parts.length) return '';
   const v = byId('vehicles', vid) || {}, act = S.parts.filter(p => p.active!==false);
-  const fit = act.filter(p => partHasFit(p) && partFits(p, v)), other = act.filter(p => !fit.includes(p)).sort((a, b) => a.name.localeCompare(b.name, 'pl'));
-  const row = p => `<label class="pt-use"><span>${esc(p.name)}${p.code ? ` <span class="muted small">${esc(p.code)}</span>` : ''}<span class="sub">na stanie ${qtyTxt(p.stock, p.unit)}</span></span>
-    <input type="number" inputmode="decimal" min="0" step="any" placeholder="0" data-pt-use="${esc(p.id)}" value="${pre && pre[p.id] ? pre[p.id] : ''}" aria-label="Ile użyto: ${esc(p.name)}"></label>`;
+  const ord = (a, b) => a.name.localeCompare(b.name, 'pl') || (Number(b.stock) - Number(a.stock));
+  const fit = act.filter(p => partHasFit(p) && partFits(p, v)).sort(ord), other = act.filter(p => !fit.includes(p)).sort(ord);
+  const row = p => { const subs = partSubs(p), none = Number(p.stock) <= 0;
+    return `<label class="pt-use${subs.length ? ' pt-sub' : ''}"><span>${esc(p.name)}${p.code ? ` <b class="pt-code">${esc(p.code)}</b>` : ''}${subs.length ? ' <span class="pill info">zamiennik</span>' : ''}<span class="sub">${none ? '<span class="pill bad">brak na stanie</span>' : 'na stanie ' + qtyTxt(p.stock, p.unit)}</span></span>
+    <input type="number" inputmode="decimal" min="0" step="any" placeholder="0" data-pt-use="${esc(p.id)}" value="${pre && pre[p.id] ? pre[p.id] : ''}" aria-label="Ile użyto: ${esc(partLabel(p))}"></label>`; };
+  const hasSubs = act.some(p => partSubs(p).length);
   return `<div class="field full"><span class="label">Użyte części z magazynu</span>
     ${fit.length ? `<p class="muted small">Pasują do ${esc(vModel(v) || 'tego auta')}:</p>${fit.map(row).join('')}` : ''}
     ${other.length ? `<details ${fit.length ? '' : 'open'}><summary class="small">${fit.length ? 'Inne części' : 'Części z magazynu'} (${other.length})</summary>${other.map(row).join('')}</details>` : ''}
-    <p class="muted small">Wpisz ilość przy tym, co wymieniłeś. Ze stanu zejdzie po potwierdzeniu przez kierownika floty.</p></div>`;
+    <p class="muted small">Wpisz ilość przy tym, co wymieniłeś${hasSubs ? ' – przy zamiennikach wybierz numer, który faktycznie założyłeś' : ''}. Ze stanu zejdzie po potwierdzeniu przez kierownika floty.</p></div>`;
 }
 function partsReadUsed(){
   return [...document.querySelectorAll('[data-pt-use]')].map(i => ({partId: i.dataset.ptUse, qty: Number(String(i.value).replace(',', '.'))})).filter(x => x.qty > 0);
 }
-const partsUsedTxt = list => (list || []).map(x => { const p = byId('parts', x.partId); return p ? `${p.name} × ${String(x.qty).replace('.', ',')}` : ''; }).filter(Boolean).join(', ');
+/* więcej niż na stanie → ostrzeżenie (z podpowiedzią zamiennika); drugi klik wysyła mimo to */
+function partsUsedCheck(used, w){
+  const bad = used.map(x => ({x, p: byId('parts', x.partId)})).filter(o => o.p && o.x.qty > Number(o.p.stock));
+  if (!bad.length) return true;
+  const sig = bad.map(o => o.x.partId + ':' + o.x.qty).join(',');
+  if (w.dataset.ptOver===sig) return true;
+  w.dataset.ptOver = sig;
+  w.textContent = bad.map(o => { const subs = partSubs(o.p).filter(s => Number(s.stock) > 0);
+    return `${partLabel(o.p)}: na stanie ${qtyTxt(o.p.stock, o.p.unit)}${subs.length ? ` – na stanie jest zamiennik ${subs.map(s => `${s.code || s.name} (${qtyTxt(s.stock, s.unit)})`).join(', ')}` : ''}.`; }).join(' ') + ' Sprawdź numer. Kliknij jeszcze raz, żeby wysłać mimo to.';
+  w.hidden = false; return false;
+}
+const partsUsedTxt = list => (list || []).map(x => { const p = byId('parts', x.partId); return p ? `${partLabel(p)} × ${String(x.qty).replace('.', ',')}${x.qty > Number(p.stock) ? ' – na stanie ' + qtyTxt(p.stock, p.unit) : ''}` : ''; }).filter(Boolean).join(', ');
+/* kierownik przy potwierdzaniu: zamiana numeru na zamiennik */
+function partsSwapSel(r){
+  if (!partsOn() || !Array.isArray(r.parts)) return '';
+  return r.parts.map((x, i) => { const p = byId('parts', x.partId); if (!p) return ''; const subs = partSubs(p); if (!subs.length) return '';
+    return `<label class="pt-swap small">${esc(p.name)} – założony numer: <select data-mech-part="${esc(r.id)}" data-idx="${i}" aria-label="Który numer założono: ${esc(p.name)}">${[p, ...subs].map(o => `<option value="${esc(o.id)}" ${o.id===p.id ? 'selected' : ''}>${esc(o.code || o.name)} · stan ${qtyTxt(o.stock, o.unit)}</option>`).join('')}</select></label>`; }).join('');
+}
+document.addEventListener('change', async e => {
+  const s = e.target.closest('[data-mech-part]'); if (!s) return;
+  const r = byId('mechReports', s.dataset.mechPart); if (!r || !Array.isArray(r.parts)) return;
+  const parts = r.parts.map((x, i) => i===Number(s.dataset.idx) ? {...x, partId: s.value} : x);
+  try { await db.collection('mechReports').doc(r.id).update({parts}); r.parts = parts; render(); toast('Zmieniono numer części w zgłoszeniu'); } catch(err){ handleWriteErr(err); }
+});
 
 async function partsOrderCopy(){
   const t = partsLow().map(p => `${p.name}${p.code ? ' (' + p.code + ')' : ''} – stan ${qtyTxt(p.stock, p.unit)}, próg ${qtyTxt(p.minQty, p.unit)}${p.supplier ? ' – ' + p.supplier : ''}`).join('\n');

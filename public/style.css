@@ -2503,3 +2503,8 @@ details.pl-more[open]>summary::before{content:'▾ '}
 /* kierowca: prośba o wpis tankowania wykrytego z GPS */
 .d-fillask{display:grid;gap:10px;padding:14px}
 .d-fillask .d-state{margin:0}
+.pt-use .pt-code{font-variant-numeric:tabular-nums;letter-spacing:.2px}
+.pt-use .pill{margin-left:4px;vertical-align:1px}
+.pt-use .sub .pill{margin-left:0}
+.pt-swap{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;color:var(--muted)}
+.pt-swap select{width:auto;max-width:100%;padding:4px 8px;font-size:14px}
