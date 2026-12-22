@@ -18,7 +18,7 @@ const odoChecked = () => new Set(((S.settings.find(x => x.id==='odo_checked') ||
 /* Wszystkie złe liczniki floty: [{key, d, t, vid, src, who, odo, kind, lo, hi}] */
 let odoMemo = {key: '', list: []};
 function badOdometers(){
-  const key = S.fuelCardRows.length + '|' + S.costs.length + '|' + S.bookings.length + '|' + (S.gpsOdometer || []).length;
+  const key = String(typeof rkStamp==='undefined'?0:rkStamp) + '|' + S.fuelCardRows.length + '|' + S.costs.length + '|' + S.bookings.length + '|' + (S.gpsOdometer || []).length;
   if (odoMemo.key===key) return odoMemo.list;
   const card2cost = new Map();
   fcCompare(S.fuelCardRows.filter(r => r.kind!=='other')).pairs.forEach(p => { if (p.cost) card2cost.set(p.row.id, p.cost); });
