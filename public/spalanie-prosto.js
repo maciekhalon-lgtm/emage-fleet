@@ -52,7 +52,7 @@ function spChecks(from,to){
   for (const v of S.vehicles){
     const legs = rkVehLegs(v.id);
     for (const x of legs.issues) add(v.id,x.date,x.why);
-    for (const x of legs) if (!rkOwner(x)) add(v.id,x.date,'Tylko auto · '+x.km+' km bez jednoznacznego przypisania');
+    for (const x of legs) if (!rkOwner(rkDriverLeg(x))) add(v.id,x.date,'Tylko auto · '+x.km+' km bez jednoznacznego przypisania');
   }
   for (const r of S.fuelCardRows || []){
     if (r.kind==='other' || !(Number(r.liters)>0)) continue;
