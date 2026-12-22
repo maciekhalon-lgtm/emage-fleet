@@ -3,9 +3,9 @@ const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const fields = {'#ho-km':{value:'1600'},'#ho-fuel':{value:'0'},'#dlg-warn':{dataset:{}}};
 const ctx = vm.createContext({document:{addEventListener(){},querySelector:k=>fields[k]},
-  P:()=>({manage:true}), fillDriver:c=>c.driverId, editing:{}, odoInputCheck:()=>null,
+  P:()=>({manage:true}), editing:{}, odoInputCheck:()=>null,
   window:{confirm:()=>false}, assert, console});
-for (const name of ['rdzen','wydania','przebiegi','liczniki','ranking','spalanie-prosto']){
+for (const name of ['rdzen','wydania','przebiegi','liczniki','statystyki','ranking','spalanie-prosto']){
   const filename = 'public/'+name+'.js';
   vm.runInContext(fs.readFileSync(filename,'utf8'),ctx,{filename});
 }
@@ -14,7 +14,7 @@ const appFuel = ()=>S.costs;
 const d='2026-12-31', t='2027-01-01', vid='A';
 const booking=(driverId,a,z,start=d,end=t)=>({id:driverId,driverId,vehicleId:vid,
   pickup:{at:start,km:a,fuel:a===1000?100:0},returned:{at:end,km:z,fuel:0}});
-const fuel=(odometer,liters,full,date=t)=>({id:String(odometer),vehicleId:vid,odometer,liters,full,date});
+const fuel=(odometer,liters,full,date=t)=>({category:'Paliwo',id:String(odometer),vehicleId:vid,odometer,liters,full,date});
 S.vehicles=[{id:vid,plate:'TEST',model:'Ducato'}];
 S.drivers=[{id:'one',name:'A'},{id:'two',name:'B'}];
 const one=booking('one',1000,1300,d,d), two=booking('two',1300,1600,t,t);
@@ -24,6 +24,7 @@ const parts=()=>rkDrvParts(d,t);
 assert.equal(consRange(vid,d,t).rate,11);
 assert.equal(parts().length,0);
 assert.ok(bkFuelRate(two).why);
+assert.equal(fuelSegments(vid,d,t)[0].drivers.length,0);
 assert.match(spChecks(d,t),/Niepełny bak/);
 assert.equal(rkLegs(t,t).length,0);
 S.gpsOdometer=[{vehicleId:vid,day:d,km:1300}];
@@ -36,6 +37,7 @@ const solo=booking('one',1000,1600);
 S.bookings=[solo]; rkStamp++;
 assert.equal(parts()[0].drv,'one');
 assert.equal(bkFuelRate(solo).rate,11);
+assert.equal(driverStats(d,t)[0].vehicles[0].rate,11);
 solo.coDriverId='two'; assert.equal(parts().length,0);
 delete solo.coDriverId;
 S.bookings.push(two); assert.equal(parts().length,0);
