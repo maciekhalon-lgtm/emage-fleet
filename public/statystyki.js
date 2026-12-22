@@ -21,7 +21,7 @@ function fillDriver(c){
 /* Odcinki między kolejnymi tankowaniami do pełna jednego auta. */
 function fuelSegments(vehId, from=ALL_FROM, to=today()){
   return rkLegs(from,to,false,vehId,true).map(x=>{
-    const owner = rkOwner(x.original || x);
+    const owner = x.part ? null : rkOwner(x);
     return {vehId,from:x.a,to:x.z,date:x.date,km:x.km,liters:x.l,rate:x.rate,odd:false,
       fillId:x.c.id,drivers:owner?[{driverId:owner.driverId,km:x.km,src:'handover'}]:[]};
   });
@@ -41,6 +41,9 @@ function driverStats(a, b){
   const get = id => res[id] || (res[id] = {driverId:id, segKm:0, fillKm:0, fills:0, fuelCost:0, perVeh:{}, expected:0, actual:0, lv:{vgood:0, good:0, weak:0}});
   S.vehicles.forEach(v => {
     const avg = vehicleConsumption(v.id);
+    for (const [id,estimate] of rkEstimates(rkLegs(a,b,false,v.id,true))){
+      get(id).perVeh[v.id]={km:0,liters:0,estimate};
+    }
     fuelSegments(v.id,a,b).forEach(s => {
       if (s.odd || s.date < a || s.date > b) return;
       s.drivers.forEach(({driverId, km, src}) => {
@@ -63,11 +66,11 @@ function driverStats(a, b){
     const hk = driverHandoverKm(r.driverId, a, b);
     r.km = hk + r.fillKm;
     r.vs = r.segKm>=RK_MIN_KM && r.expected ? (r.actual/r.expected - 1) : null;
-    r.vehicles = Object.entries(r.perVeh).map(([vid, x]) => ({vid, km:x.km, rate: x.km>=RK_MIN_KM ? x.liters/x.km*100 : null, unit: unitOf(vid), level: x.km>=RK_MIN_KM ? levelFor(vid, x.liters/x.km*100) : null}));
+    r.vehicles = Object.entries(r.perVeh).map(([vid, x]) => ({vid, km:x.km, ...rkSummary(x.km,x.liters,x.estimate), rate: x.km>=RK_MIN_KM ? x.liters/x.km*100 : null, unit: unitOf(vid), level: x.km>=RK_MIN_KM ? levelFor(vid, x.liters/x.km*100) : null}));
     const lk = r.lv.vgood + r.lv.good + r.lv.weak;
     r.levelKm = lk; r.score = lk>=RK_MIN_KM ? Math.round((r.lv.vgood*100 + r.lv.good*50) / lk) : null;
   });
-  return Object.values(res).filter(r => r.segKm || r.km || r.fills).sort((x,y) => y.km - x.km);
+  return Object.values(res).filter(r => r.vehicles.length || r.segKm || r.km || r.fills).sort((x,y) => y.km - x.km);
 }
 
 /* Poziom spalania na aucie według progów kierownika (l/100 km): do consGood bardzo dobre, do consOk dobre, wyżej słabe. */
@@ -108,5 +111,5 @@ function myStatsPanel(){
   const cell = (l, v) => `<div><span class="label">${l}</span><b>${v}</b></div>`;
   return `<div class="panel"><div class="sec-head"><h3>Twoje statystyki</h3><span class="muted">${MONTHS_FULL[m-1]} ${y}</span></div>
     <div class="totals">${cell('Przejechane', sM && sM.km ? fmtInt(sM.km)+' km' : '—')}${cell('Tankowania', sM ? sM.fills : 0)}${cell('Spalanie vs średnia aut', sM ? vsPill(sM.vs) : '—')}${cell('Od początku '+y+' r.', sY && sY.km ? fmtInt(sY.km)+' km' : '—')}</div>
-    ${sY && sY.vehicles.length ? `<div class="tablewrap"><table><thead><tr><th>Auto (rok ${y})</th><th class="r">Twoje km</th><th class="r">Twoje spalanie</th><th class="r">Średnia auta</th></tr></thead><tbody>${sY.vehicles.map(x => { const avg = vehicleConsumption(x.vid); return `<tr><td>${plate(byId('vehicles',x.vid)?.plate)}</td><td class="r num">${fmtInt(x.km)} km</td><td class="r num">${x.rate?fmt1(x.rate)+' '+x.unit:'—'} ${levelPill(x.level)}</td><td class="r num">${avg?fmt1(avg.val)+' '+avg.unit:'—'}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="muted sec-empty">Wynik dla auta wymaga 500 km zamkniętych pomiarów z jednym kierowcą.</p>'}</div>`;
+    ${sY && sY.vehicles.length ? `<div class="tablewrap"><table><thead><tr><th>Auto (rok ${y})</th><th class="r">Km pomiaru / szacunku</th><th class="r">Łącznie</th><th class="r">Pomiar od 500 km</th><th class="r">Średnia auta</th></tr></thead><tbody>${sY.vehicles.map(x => { const avg = vehicleConsumption(x.vid); return `<tr><td>${plate(byId('vehicles',x.vid)?.plate)}</td><td class="r num">${fmtInt(x.km)} / ${fmtInt(x.estKm)}</td><td class="r num">${x.estKm?'≈ ':''}${fmt1(x.overall)} ${x.unit}${x.estKm?'<span class="sub">z szacunkiem</span>':''}</td><td class="r num">${x.rate?fmt1(x.rate)+' '+x.unit:'—'} ${levelPill(x.level)}</td><td class="r num">${avg?fmt1(avg.val)+' '+avg.unit:'—'}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="muted sec-empty">Brak zamkniętych odcinków z przebiegiem przypisanym do Twoich zmian.</p>'}</div>`;
 }
