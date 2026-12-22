@@ -68,7 +68,7 @@ function openHandover(id, kind, vehicleId){
     ${ev ? '' : `<div class="field full ho-fuel"><span class="label">Bak ${kind==='pickup' ? 'przy przejęciu' : 'przy zdaniu'} *</span>
       <div class="seg ho-fb"><button type="button" data-ho-fuel="100">${ic('fuel')} Pełny</button><button type="button" data-ho-fuel="0">Niepełny</button></div>
       <input type="hidden" id="ho-fuel" value="">
-      <span class="muted small">${kind==='pickup' ? 'Pełny bak to początek liczenia spalania. Zaznacz uczciwie – sprawdzamy to z tankowaniami.' : 'Możesz zdać auto z niepełnym bakiem i zatankować później – spalanie podzielimy według przejechanych km.'}</span></div>`}
+      <span class="muted small">${kind==='pickup' ? 'Pełny bak to początek liczenia spalania. Zaznacz uczciwie – sprawdzamy to z tankowaniami.' : 'Zdaj auto z pełnym bakiem. Jeśli to niemożliwe, zaznacz rzeczywisty stan. Odcinek wspólny dla kilku kierowców liczymy tylko dla auta.'}</span></div>`}
     ${kind==='return' && typeof palField==='function' ? palField(b) : ''}
     ${check}
     <div class="field full"><label for="ho-note">${kind==='pickup' ? 'Inne uwagi o stanie auta' : 'Uwagi po dniu pracy'}</label><textarea id="ho-note" placeholder="${kind==='pickup'?'np. rysa na tylnym zderzaku – już była':'np. kontrolka oleju, stuki z zawieszenia'}"></textarea></div>
@@ -145,6 +145,8 @@ async function saveHandover({id, kind, vehicleId, minKm, items}){
     return warn(`Sprawdź licznik – przy ostatnim zdaniu auta było ${km(minKm)}, a wpisujesz ${km(kmV)} (o ${new Intl.NumberFormat('pl-PL').format(kmV - minKm)} km więcej). Jeśli wyjechałeś już wcześniej, wpisz stan licznika z chwili przejęcia. Jeśli wszystko się zgadza – kliknij jeszcze raz.`); } }
   if (kmV - minKm > 2000 && minKm) { if (!w.dataset.big){ w.dataset.big = '1'; return warn(`To ${new Intl.NumberFormat('pl-PL').format(kmV - minKm)} km więcej niż ostatni zapis. Jeśli to prawda, kliknij jeszcze raz.`); } }
   if ($('#ho-fuel') && $('#ho-fuel').value===''){ $('.ho-fb')?.scrollIntoView({block:'center'}); return warn(`Zaznacz, czy bak ${kind==='pickup' ? 'przy przejęciu' : 'przy zdaniu'} jest pełny, czy niepełny.`); }
+  if (kind==='return' && $('#ho-fuel')?.value==='0' &&
+      !window.confirm('Auto należy zdać z pełnym bakiem. Czy potwierdzasz zdanie z niepełnym bakiem?')) return;
   let checklist = [];
   if (kind==='pickup'){
     checklist = items.map((item, i) => ({item, ok: (document.querySelector(`input[name="ck-${i}"]:checked`) || {}).value !== 'bad', note: ($('#ck-note-'+i) || {}).value?.trim() || ''}));
