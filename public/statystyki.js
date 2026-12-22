@@ -20,7 +20,7 @@ function fillDriver(c){
 
 /* Odcinki między kolejnymi tankowaniami do pełna jednego auta. */
 function fuelSegments(vehId, from=ALL_FROM, to=today()){
-  return rkLegs(from,to,false,vehId).map(x=>{
+  return rkLegs(from,to,false,vehId,true).map(x=>{
     const owner = rkOwner(x.original || x);
     return {vehId,from:x.a,to:x.z,date:x.date,km:x.km,liters:x.l,rate:x.rate,odd:false,
       fillId:x.c.id,drivers:owner?[{driverId:owner.driverId,km:x.km,src:'handover'}]:[]};
