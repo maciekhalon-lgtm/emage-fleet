@@ -57,7 +57,7 @@ const FUELS = ['Diesel','Benzyna','Hybryda','Elektryczny','LPG'];
    inaczej najwyższy zapisany przebieg auta (karty, kierowcy) – wtedy termin oznaczamy „przebieg bez GPS”. */
 let svcKmMemo = {k: '', m: new Map()};
 function svcKm(vid){
-  const k = (S.gpsOdometer || []).length + '|' + today(); if (svcKmMemo.k!==k) svcKmMemo = {k, m: new Map()};
+  const k = String(typeof rkStamp==='undefined'?0:rkStamp) + '|' + (S.gpsOdometer || []).length + '|' + today(); if (svcKmMemo.k!==k) svcKmMemo = {k, m: new Map()};
   if (svcKmMemo.m.has(vid)) return svcKmMemo.m.get(vid);
   const v = byId('vehicles', vid); let last = null;
   (S.gpsOdometer || []).forEach(g => { if (g.vehicleId===vid && Number(g.km) > 0 && (!last || g.day > last.day)) last = g; });
@@ -144,6 +144,7 @@ function consumption(vehId){
   const v = byId('vehicles', vehId);
   // kierownik: ta sama średnia co w Paliwo → Spalanie (wpisy kierowców, do pełna – do pełna)
   if (typeof fleetConsumption==='function'){ const c = fleetConsumption(vehId); if (c) return {val: c.rate, unit: (v && v.fuel==='Elektryczny') ? 'kWh/100 km' : 'l/100 km', km: c.km, method:'fleet'}; }
+  if (typeof rkOn==='function' && rkOn() && v && v.fuel!=='Elektryczny') return null;
   if (typeof vehicleConsumption==='function'){ const full = vehicleConsumption(vehId); if (full) return full; }
   const fuel = (typeof fillSource==='function' ? fillSource() : S.costs).filter(c => c.vehicleId===vehId && (c.category==='Paliwo'||c.category==='Ładowanie') && c.odometer && c.liters).sort((a,b)=>a.odometer-b.odometer);
   if (fuel.length < 2) return null;
@@ -212,7 +213,7 @@ const bkOverdue = b => !!(b && b.pickup && !b.returned) && (b.pickupTs ? Date.no
    przesunięty o typową różnicę GPS↔licznik auta (np. GPS auta jest stale ~70 km za licznikiem), więc odcinki się nie rozjeżdżają. */
 let gpsAtMemo = {k: '', m: new Map(), off: new Map()};
 function gpsAtIdx(){
-  const xs = S.odoGps || [], k = xs.length + '|' + (xs[0] || {}).id + '|' + S.costs.length + '|' + S.bookings.length;
+  const xs = S.odoGps || [], k = String(typeof rkStamp==='undefined'?0:rkStamp) + '|' + xs.length + '|' + (xs[0] || {}).id + '|' + S.costs.length + '|' + S.bookings.length;
   if (gpsAtMemo.k===k) return gpsAtMemo;
   const m = new Map(); xs.forEach(g => { if (Number(g.gpsKm) > 0) m.set(g.source + '|' + g.refId, Number(g.gpsKm)); });
   // typowa różnica wpis − GPS dla auta (mediana; tylko różnice do 300 km – większe to pomyłki)
@@ -263,7 +264,7 @@ function pickupLate(b){
 /* km startu przejęcia w skali GPS (z poprawką na przejęcie wpisane z opóźnieniem) */
 const pickOdo = b => { const L = pickupLate(b); return L ? L.anchor : odoAt('przejecie', b.id, b.vehicleId, b.pickup && b.pickup.km); };
 /* km przejechane w przydziale (przejęcie → zdanie) – z GPS, gdy jest */
-const bkKm = b => { if (!b.pickup || !b.returned) return null; const a = pickOdo(b), z = odoAt('zdanie', b.id, b.vehicleId, b.returned.km); return a!=null && z!=null ? Math.max(0, z - a) : null; };
+const bkKm = b => { if (!b.pickup || !b.returned) return null; const a = pickOdo(b), z = odoAt('zdanie', b.id, b.vehicleId, b.returned.km); return a!=null && z!=null && z>=a ? z - a : null; };
 
 /* Podmiana treści strony bez „przeładowania”: zamiast innerHTML porównujemy stary i nowy DOM i zmieniamy tylko to,
    co się zmieniło. Zostaje przewinięcie, kursor w polu, otwarte <details>, mapa (#mt-slot) i wczytane zdjęcia. */

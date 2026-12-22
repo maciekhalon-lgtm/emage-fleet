@@ -38,8 +38,8 @@ function odoRange(vid, from, to, src = odoSrc()){
 }
 function odoRangeOf(all, from, to){
   const before = all.filter(x => x.d < from), inR = all.filter(x => x.d >= from && x.d <= to);
-  // punkt startowy: ostatni licznik sprzed zakresu, jeśli najwyżej 7 dni wcześniej (starszy zawyżyłby wynik)
-  const anc = before.length && diffDays(before[before.length - 1].d, from) <= 7 ? before[before.length - 1] : null;
+  // punkt startowy: ostatni licznik sprzed zakresu, jeśli z poprzedniego dnia (starszy zawyżyłby wynik)
+  const anc = before.length && diffDays(before[before.length - 1].d, from) === 1 ? before[before.length - 1] : null;
   const xs = (anc ? [anc] : []).concat(inR);
   const bad = new Set();
   if (!inR.length) return {km: null, xs: inR, bad, first: null, last: null};
@@ -51,17 +51,17 @@ function odoRangeOf(all, from, to){
   return {km: kmS, xs, bad, first: ok[0] || null, last: ok[ok.length - 1] || null, anchor: anc, breaks: seg.breaks};
 }
 
-/* Przebieg z lokalizatora GPS w zakresie: od ostatniego odczytu sprzed zakresu (≤ 3 dni) do ostatniego w zakresie.
+/* Przebieg z lokalizatora GPS w zakresie: od ostatniego odczytu sprzed zakresu (poprzedni dzień) do ostatniego w zakresie.
    null, gdy brak pokrycia (lokalizator nie raportował na początku albo na końcu okresu). */
 function gpsRange(vid, from, to){
   const xs = (S.gpsOdometer || []).filter(g => g.vehicleId===vid && Number(g.km) > 0).sort((a, b) => a.day.localeCompare(b.day));
   if (xs.length < 2) return null;
   const before = xs.filter(g => g.day < from), inR = xs.filter(g => g.day >= from && g.day <= to);
-  const a = before.length && diffDays(before[before.length - 1].day, from) <= 3 ? before[before.length - 1] : (inR[0] && diffDays(from, inR[0].day) <= 3 ? inR[0] : null);
+  const a = before.length && diffDays(before[before.length - 1].day, from) === 1 ? before[before.length - 1] : null;
   const b = inR[inR.length - 1];
   if (!a || !b || a===b) return null;
   const endGap = diffDays(b.day, to < today() ? to : today());
-  if (endGap > 3) return null;
+  if (endGap > 0) return null;
   const km_ = Number(b.km) - Number(a.km);
   return km_ >= 0 ? {km: km_, from: a.day, to: b.day} : null;
 }
@@ -69,8 +69,8 @@ function gpsRange(vid, from, to){
    (start: tankowanie do pełna albo przejęcie auta; dotankowania wliczane), patrz rkVehLegs w ranking.js.
    Karty paliwowe tylko sprawdzają wpisy (powiadomienia „karta”). */
 function consRange(vid, from, to){
-  const lg = typeof rkVehLegs==='function' ? rkVehLegs(vid).filter(x => x.date >= from && x.date <= to) : [];
-  const km = lg.reduce((a, x) => a + x.km, 0), l = lg.reduce((a, x) => a + x.l, 0), rate = km >= 300 ? l / km * 100 : null;
+  const lg = typeof rkLegs==='function' ? rkLegs(from,to,false,vid) : [];
+  const km = lg.reduce((a, x) => a + x.km, 0), l = lg.reduce((a, x) => a + x.l, 0), rate = km >= RK_MIN_KM ? l / km * 100 : null;
   return {km, l, rate, n: lg.length, src: rate!=null ? 'kierowcy' : null, from: lg.length ? lg[0].date : from, to: lg.length ? lg[lg.length - 1].date : to,
     unsure: rate!=null && (rate < 4 || rate > 25), bad: new Set(), breaks: 0,
     parts: lg.map(x => ({id: x.c.id, km: x.km, l: x.l, rate: x.rate, d0: x.d0, d1: x.date, drv: x.drv}))};
