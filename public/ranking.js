@@ -23,31 +23,54 @@ function rkVehLegs(vid){
   const r = rkVehLegsRaw(vid); rkLegMemo.m.set(vid, r); return r;
 }
 // Rozliczaj cały pomiar przed przycięciem okresu. Sam autor tankowania nie dowodzi, kto jechał.
-function rkOwner(x){
-  if (!(x.a > 0 && x.z > x.a)) return null;
-  let owner = null;
+function rkAssignment(x){
+  const reject = why => ({why});
+  if (!(x.a > 0 && x.z > x.a)) return reject('Błędny licznik');
+  const hits = [];
   for (const b of S.bookings){
     if (b.vehicleId!==x.vid || !b.pickup) continue;
     const start = String(b.pickup.at || b.from || '').slice(0,10);
     const end = String(b.returned?.at || '').slice(0,10);
     if (start > x.date || (end && end < x.d0)) continue;
     const a = pickOdo(b), z = b.returned && odoAt('zdanie', b.id, b.vehicleId, b.returned.km);
-    if (!(a > 0) || (b.returned && !(z >= a))) return null;
-    if (a >= x.z || (z!=null && z <= x.a)) continue;
-    if (owner || !b.driverId || b.coDriverId || !start || !end || start > x.d0 || end < x.date ||
-        a > x.a || !(z >= x.z)) return null;
-    owner = b;
+    if (!(a > 0) || (b.returned && !(z >= a))) return reject('Sprawdź liczniki zmian');
+    if (a >= x.z || (z!=null && z <= x.a) || z===a) continue;
+    if (!b.driverId || !start || !end || !b.returned) return reject('Niepełny lub otwarty przydział');
+    if (b.coDriverId) return reject('Podwójna obsada');
+    hits.push({b,start,end,a:Math.max(a,x.a),z:Math.min(z,x.z)});
   }
-  if (owner && (x.c.coDriverId || (x.drv && x.drv!==owner.driverId))) return null;
-  if (owner && owner.returnTs && x.c.createdAt && Date.parse(x.c.createdAt)>Date.parse(owner.returnTs)) return null;
-  return owner;
+  hits.sort((a,b)=>a.a-b.a);
+  if (!hits.length) return reject('Brak przydziału dla pomiaru');
+  const first = hits[0], last = hits[hits.length-1], driverId = first.b.driverId;
+  if (hits.some(h=>h.b.driverId!==driverId)) return reject('Zmiana kierowcy między tankowaniami');
+  if (first.start>x.d0 || last.end<x.date) return reject('Pomiar poza datami zmian');
+  let cursor = x.a, prev;
+  for (const h of hits){
+    if (h.a>cursor) return reject('Luka w przebiegu między przydziałami');
+    if (h.a<cursor || h.end<h.start || (prev && (prev.end>h.start ||
+        Date.parse(prev.b.returnTs)>Date.parse(h.b.pickupTs)))) return reject('Nakładające się lub niespójne zmiany');
+    cursor=h.z;
+    prev=h;
+  }
+  if (cursor!==x.z) return reject('Niepełne pokrycie przebiegu');
+  if (x.c.coDriverId || (x.drv && x.drv!==driverId)) return reject('Inna obsada przy tankowaniu');
+  if (Date.parse(x.c.createdAt)>Date.parse(last.b.returnTs)) return reject('Wpis tankowania po zdaniu');
+  return {owner:last.b, shifts:hits.map(h=>h.b.id)};
 }
+function rkOwner(x){ return rkAssignment(x).owner || null; }
 function bkFuelRate(b){
   if (!b?.pickup || !b.returned) return null;
-  const own = rkVehLegs(b.vehicleId).filter(x => rkOwner(x)?.id===b.id);
+  const own = [];
+  let multi = false;
+  for (const x of rkVehLegs(b.vehicleId)){
+    const match = rkAssignment(x);
+    if (!match.shifts?.includes(b.id)) continue;
+    if (match.shifts.length>1) multi = true;
+    own.push(x);
+  }
   if (!own.length) return {why: 'Brak pełnego pomiaru dla jednego kierowcy na tej zmianie'};
   const km = own.reduce((n,x)=>n+x.km,0), l = own.reduce((n,x)=>n+x.l,0);
-  return {rate: l/km*100, km, l, mode:'own', a:own[0].a, z:own[own.length-1].z};
+  return {rate: l/km*100, km, l, mode:multi?'series':'own', a:own[0].a, z:own[own.length-1].z};
 }
 var rkStamp = 0;   // podbijane przy każdym render() – wyniki liczone raz na odświeżenie ekranu
 const RK_MIN_RATE = 4;   // l/100 km – niżej spalanie busa jest nierealne (brakujący wpis tankowania)
@@ -119,16 +142,18 @@ function rkLegs(from, to, odd, vid){
 }
 const RK_MIN_KM = 500, RK_DRV_MIN_KM = RK_MIN_KM;    // wynik auta i kierowcy pokazujemy od 500 km – pojedyncze tankowanie „do pełna” waha się o ±5–10 l
 const RK_DRV_PRE_KM = 300;   // kierowca: od 300 km wynik „wstępny” (zwykle jedna zmiana), od 500 km – pełny
-function rkDrvParts(from, to, odd){
+function rkDrvParts(from, to, odd, reasons){
   const out = [];
   for (const x of rkLegs(from,to,odd)){
-    const b = rkOwner(x.original || x);
+    const {owner:b, why} = rkAssignment(x.original || x);
+    if (!b && reasons && x.drv && wcls(byId('vehicles',x.vid))===rkCls)
+      reasons.set(x.drv,why);
     if (b) out.push({vid:x.vid, drv:b.driverId, km:x.km, l:x.l, date:x.date});
   }
   return out;
 }
 function rkData(){
-  const [from, to] = rkRange(), legs = rkLegs(from, to), dparts = rkDrvParts(from, to), oparts = rkDrvParts(from, to, true);
+  const [from, to] = rkRange(), legs = rkLegs(from, to), reasons = new Map(), dparts = rkDrvParts(from, to, false, reasons), oparts = rkDrvParts(from, to, true);
   const counted = legs.filter(x=>byId('vehicles',x.vid)?.status!=='wycofany');
   const totals = new Map();
   for (const x of counted) totals.set(x.vid,(totals.get(x.vid)||0)+x.km);
@@ -142,10 +167,10 @@ function rkData(){
   const cardEv = (S.events || []).filter(e => e.kind==='karta' && String(e.at).slice(0, 10) >= from && String(e.at).slice(0, 10) <= to);
   // kierowcy: dwa osobne rankingi – liczą się tylko auta wybranej klasy (do 2,5 t albo do 3,5 t)
   const inCls = vid => clsOf(vid)===rkCls;
-  const drv = S.drivers.filter(d => d.active!==false).map(d => {
+  const drv = S.drivers.map(d => {
     let km = 0; const days = new Set(), veh = new Set();
     S.bookings.forEach(b => { const crew = crewOf(b); if (!crew.includes(d.id) || !inCls(b.vehicleId)) return;
-      bkDays(b, from, to).forEach(x => days.add(x));
+      bkDays(b, from, to).forEach(x => {days.add(x); veh.add(b.vehicleId);});
       const p = b.pickup, r = b.returned;
       if (p && r && r.at >= from && r.at <= to && bkKm(b) > 0){ const k = bkKm(b); if (k < 20000){ km += k / crew.length; veh.add(b.vehicleId); } } });
     const fills = appFuel().filter(c => (fillDriver(c) || c.driverId)===d.id && c.date >= from && c.date <= to && inCls(c.vehicleId));
@@ -158,9 +183,9 @@ function rkData(){
     const expL = lg.reduce((a, x) => a + x.km * (clsRate[clsOf(x.vid)] || fleetRate || 0) / 100, 0);
     const norm = lkm > 0 && expL > 0 ? expL / lkm * 100 : null;   // norma = średnie spalanie aut, którymi jeździł (ważone jego km)
     return {d, name: d.name, km: Math.round(km), days: days.size, fills: fills.length, liters: fills.reduce((a, c) => a + Number(c.liters || 0), 0), rate, diff: rate!=null && expL > 0 ? (ll - expL) / expL * 100 : null,
-      pre, okm, miss, norm, dL: rate!=null && norm!=null ? rate - norm : null, plates: [...new Set(lg.map(x => x.vid))],
+      pre, okm, miss, norm, reason:reasons.get(d.id), dL: rate!=null && norm!=null ? rate - norm : null, plates: [...new Set([...veh,...fills.map(c=>c.vehicleId),...lg.map(x => x.vid)])],
       card: cardEv.filter(e => e.driverId===d.id && (!e.vehicleId || inCls(e.vehicleId))).length, veh: veh.size, lkm, fullFills: fills.filter(c => c.full===true).length};
-  }).filter(x => x.lkm || x.km || x.fills || x.days || x.okm);
+  });
   const rkSt = settleRange(from, to);   // koszty netto aut – jak w Koszty → Według aut
   const veh = S.vehicles.filter(v => v.status!=='wycofany').map(v => {
     let km = 0; const days = new Set(), who = new Set();
@@ -184,6 +209,13 @@ function viewRankingDrivers(){ rkView = 'drv'; return viewRankingFleet(true); }
 function rkWhy(x, min = RK_MIN_KM){
   const nf = new Intl.NumberFormat('pl-PL');
   if (x.lkm > 0) return `${nf.format(Math.round(x.lkm))} z ${nf.format(min)} km od pełnego baku`;
+  if (x.d){
+    if (x.okm) return 'Sprawdź litry i przebieg';
+    if (x.reason) return x.reason;
+    if (!x.days && !x.km && !x.fills) return 'Brak jazd w tej klasie i okresie';
+    if (x.fullFills) return 'Brak pełnego pomiaru przypisanego kierowcy';
+    return 'Brak zamkniętego pomiaru do pełna';
+  }
   if (x.fullFills===1) return 'jedno tankowanie do pełna – odcinek zamknie następne tankowanie do pełna';
   if (x.fills) return 'tankowania bez „do pełna” – brak zamkniętego odcinka';
   if (x.km || x.days) return 'brak tankowań w aplikacji';
@@ -210,25 +242,26 @@ function viewRankingFleet(drvTab){
   const cardCell = x => x.card ? `<span class="pill bad">${x.card}</span>` : '<span class="muted">0</span>';
   const marks = xs => { const by = ['rate', 'diff', 'costKm'].includes(sk) && dir > 0, ids = xs.map(x => x.id);
     return {top: new Set(by ? ids.slice(0, 3) : []), low: new Set(by && ids.length > 5 ? ids.slice(-3) : [])}; };
-  const how = `<details class="rk-how"><summary>Jak liczymy</summary><p class="muted small">Spalanie liczymy z tankowań wpisanych w aplikacji, od pełnego baku do pełnego baku. Pełny bak to tankowanie „do pełna” albo przejęcie auta z zaznaczonym pełnym bakiem. Dotankowania po drodze wliczamy. Przy podziale okresu szacujemy litry proporcjonalnie do km z GPS. Bez odczytu granicznego pomijamy odcinek przecinający granicę. Wynik wstępny kierowcy od 300 km, ocena od ${nf.format(RK_MIN_KM)} km, bo pojedyncze tankowanie „do pełna” waha się o kilka litrów. Kilometry kierowcy liczymy od przejęcia do zdania auta, z GPS. Do wyniku kierowcy liczymy tylko odcinki w całości objęte jego jednoosobowym zakończonym przydziałem. Odcinki wspólne pozostają w wyniku auta. „vs średnia” porównuje z autami tej samej klasy (do 2,5 t albo powyżej 2,5 t). Koszt/km to wszystkie koszty auta w okresie podzielone przez jego km. Karty paliwowe tylko sprawdzają wpisy, a niezgodności przychodzą jako powiadomienia.</p></details>`;
+  const how = `<details class="rk-how"><summary>Jak liczymy</summary><p class="muted small">Spalanie liczymy z tankowań wpisanych w aplikacji, od pełnego baku do pełnego baku. Pełny bak to tankowanie „do pełna” albo przejęcie auta z zaznaczonym pełnym bakiem. Dotankowania po drodze wliczamy. Przy podziale okresu szacujemy litry proporcjonalnie do km z GPS. Bez odczytu granicznego pomijamy odcinek przecinający granicę. Wynik wstępny kierowcy od 300 km, ocena od ${nf.format(RK_MIN_KM)} km, bo pojedyncze tankowanie „do pełna” waha się o kilka litrów. Kilometry kierowcy liczymy od przejęcia do zdania auta, z GPS. Do wyniku kierowcy liczymy tylko odcinki w całości pokryte jedną lub kilkoma zakończonymi zmianami tego samego kierowcy na tym samym aucie, bez luk w przebiegu i bez podwójnej obsady. Odcinki wspólne pozostają w wyniku auta. „vs średnia” porównuje z autami tej samej klasy (do 2,5 t albo powyżej 2,5 t). Koszt/km to wszystkie koszty auta w okresie podzielone przez jego km. Karty paliwowe tylko sprawdzają wpisy, a niezgodności przychodzą jako powiadomienia.</p></details>`;
   const noRes = (rows, label, nameOf, attr) => rows.length ? `<div class="panel rk-none"><div class="sec-head"><h3>Bez wyniku – za mało danych <span class="muted">(${rows.length})</span></h3></div>
       ${rows.map(x => `<div class="rk-none-row click" ${attr(x)}><span>${nameOf(x)}</span><span class="muted small">${esc(rkWhy(x))}</span></div>`).join('')}</div>` : '';
   if (isDrv){
-    const xs = R.drv.map(x => ({...x, id: x.d.id})), withR = [...xs.filter(x => x.rate!=null).sort((a,b)=>Number(a.pre)-Number(b.pre) || cmp(a,b)), ...xs.filter(x => x.rate==null && x.miss >= 5).sort((a, b) => b.miss - a.miss)], none = xs.filter(x => x.rate==null && !(x.miss >= 5)).sort((a, b) => b.lkm - a.lkm || b.km - a.km);
+    const withR = R.drv.map(x => ({...x,id:x.d.id}));
+    // Najpierw wyniki klasyfikowane, dalej wstępne, na końcu pozostali kierowcy.
+    const group = x => x.rate==null ? 2 : x.pre ? 1 : 0;
+    withR.sort((a,b)=>group(a)-group(b) || cmp(a,b) || b.lkm-a.lkm || b.km-a.km || String(a.name).localeCompare(String(b.name),'pl'));
     const avg = R.clsRate[rkCls];   // ocena względem średniej aut tej klasy
     const verdict = x => { if (x.pre || avg==null) return ''; const d = x.rate - avg;
       return d <= -0.5 ? '<span class="pill ok">oszczędny</span>' : d < 0.5 ? '<span class="pill off">w normie</span>' : d < 1 ? '<span class="pill warn">trochę za dużo</span>' : '<span class="pill bad">za dużo</span>'; };
     const plates = x => x.plates.map(id => { const v = byId('vehicles', id); return v ? esc(v.plate) : ''; }).filter(Boolean).join(', ');
     const missIco = x => x.miss >= 5 ? ` <span class="pill bad" title="Na ${nf.format(Math.round(x.okm))} km spalanie wychodzi poniżej ${f1(RK_MIN_RATE)} l/100 – brakuje wpisu tankowania, tej trasy nie liczymy">brakuje tankowań – ok. ${nf.format(Math.max(5, Math.round(x.miss / 5) * 5))} l</span>` : '';
     const cardIco = x => x.card ? ` <span class="pill bad" title="Tankowania niezgodne z kartą paliwową">karta: ${x.card}</span>` : '';
-    return head + (withR.length ? `<div class="panel tablewrap"><table class="rk2-tbl rk-drv"><thead><tr><th>#</th>${th('name', 'Kierowca')}${th('rate', 'Spalanie l/100 km', 1)}<th>Ocena</th>${th('lkm', 'Km do wyniku', 1)}<th>Auta</th></tr></thead><tbody>
-      ${withR.map((x, i) => `<tr class="click" data-drv-hist="${esc(x.id)}"><td class="num">${x.pre || x.rate==null ? "—" : i + 1}</td><td><b>${esc(x.d.name)}</b>${missIco(x)}${cardIco(x)}</td>
-        <td class="r">${x.rate!=null ? `<b class="num">${f1(x.rate)}</b>` : '<span class="muted">—</span>'}</td><td>${x.rate==null ? '<span class="muted small">brak wyniku</span>' : verdict(x) + (x.pre ? ' <span class="pill off" title="Mniej niż 500 km – wynik z jednej, dwóch zmian, jeszcze niepewny">wstępny</span>' : '')}</td>
-        <td class="r num">${x.lkm ? nf.format(Math.round(x.lkm)) : '—'}</td><td class="small muted">${plates(x)}</td></tr>`).join('')}</tbody></table></div>
+    return head + (withR.length ? `<div class="panel tablewrap"><table class="rk2-tbl rk-drv"><thead><tr><th>#</th>${th('name', 'Kierowca')}${th('rate', 'Spalanie l/100 km', 1)}<th>Ocena lub powód</th>${th('km','Km zmian',1)}${th('lkm', 'Km do wyniku', 1)}<th>Auta</th></tr></thead><tbody>
+      ${withR.map((x, i) => `<tr class="click" data-drv-hist="${esc(x.id)}"><td class="num">${x.pre || x.rate==null ? "—" : i + 1}</td><td><b>${esc(x.d.name)}</b>${x.d.active===false?' <span class="muted small">nieaktywny</span>':''}${missIco(x)}${cardIco(x)}</td>
+        <td class="r">${x.rate!=null ? `<b class="num">${f1(x.rate)}</b>` : '<span class="muted">—</span>'}</td><td>${x.rate==null ? `<span class="muted small">${esc(rkWhy(x,RK_DRV_PRE_KM))}</span>` : verdict(x) + (x.pre ? ' <span class="pill off" title="Mniej niż 500 km – wynik z jednej, dwóch zmian, jeszcze niepewny">wstępny</span>' : '')}</td>
+        <td class="r num">${nf.format(x.km)}</td><td class="r num">${x.lkm ? nf.format(Math.round(x.lkm)) : '—'}</td><td class="small muted">${plates(x)}</td></tr>`).join('')}</tbody></table></div>
       <p class="muted small">Liczą się tylko auta ${esc(rkClsName().toLowerCase())} – drugi ranking jest osobny i nie wpływa na ten. Kolejność: od najniższego spalania. Ocena porównuje ze średnią aut tej klasy. „Wstępny” – mniej niż 500 km (jedna, dwie zmiany), wynik jeszcze się wyrówna. „Brakuje tankowań” – na trasie wyszło poniżej 4 l/100, więc brakuje wpisu tankowania i ta trasa się nie liczy. Kliknij kierowcę, żeby zobaczyć jego tankowania, przejęcia i zdania.</p>`
-      : `<div class="panel empty"><p>Nikt nie ma jeszcze ${nf.format(RK_DRV_PRE_KM)} km od pełnego baku autami ${esc(rkClsName().toLowerCase())} w tym okresie.</p></div>`)
-      + (none.length ? `<details class="rk-how rk-nores"><summary>Bez wyniku – za mało danych (${none.length}): ${none.map(x => esc(x.d.name)).join(', ')}</summary>
-        <div class="panel rk-none">${none.map(x => `<div class="rk-none-row click" data-drv-hist="${esc(x.id)}"><span><b>${esc(x.d.name)}</b></span><span class="muted small">${esc(rkWhy(x, RK_DRV_PRE_KM))}</span></div>`).join('')}</div></details>` : '')
+      : '<div class="panel empty">Brak kierowców w ewidencji.</div>')
       + how.replace('</p></details>', ' ' + rkGpsNote().replace(/<\/?p[^>]*>/g, '') + '</p></details>');
   }
   const zl2 = x => new Intl.NumberFormat('pl-PL', {minimumFractionDigits: 2, maximumFractionDigits: 2}).format(x);

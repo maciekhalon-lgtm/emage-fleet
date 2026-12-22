@@ -104,7 +104,7 @@ function dhFuel(b){
   if (r.rate==null) return r.why ? {txt: r.why, pill: r.odd ? ['bad', 'brakuje tankowań'] : null} : null;
   const avg = dhClsAvg(b.vehicleId), d = avg!=null ? r.rate - avg : null, f1_ = x => x.toFixed(1).replace('.', ',');
   const cls = d==null ? 'off' : d <= -0.5 ? 'ok' : d < 0.5 ? 'off' : d < 1 ? 'warn' : 'bad';
-  const txt = `spalanie ${f1_(r.rate)} l/100 km (${new Intl.NumberFormat('pl-PL').format(Math.round(r.km))} km, ${f1_(r.l)} l)` + (r.mode==='span' ? ' – bez tankowania do pełna na tej zmianie, z odcinka domkniętego później' : r.prev ? ' – odcinek od pełnego baku poprzedniego kierowcy' : '') + (avg!=null ? ` · średnia aut tej wagi ${f1_(avg)}` : '');
+  const txt = `spalanie ${f1_(r.rate)} l/100 km (${new Intl.NumberFormat('pl-PL').format(Math.round(r.km))} km, ${f1_(r.l)} l)` + (r.mode==='series' ? ' – wspólny pomiar kilku zmian tego kierowcy, w rankingu liczony raz' : r.mode==='span' ? ' – bez tankowania do pełna na tej zmianie, z odcinka domkniętego później' : r.prev ? ' – odcinek od pełnego baku poprzedniego kierowcy' : '') + (avg!=null ? ` · średnia aut tej wagi ${f1_(avg)}` : '');
   return {txt, pill: [cls, f1_(r.rate) + ' l/100']};
 }
 function drvHistory(id){
