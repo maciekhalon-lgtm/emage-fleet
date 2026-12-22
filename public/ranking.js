@@ -53,7 +53,8 @@ var rkStamp = 0;   // podbijane przy każdym render() – wyniki liczone raz na 
 const RK_MIN_RATE = 4;   // l/100 km – niżej spalanie busa jest nierealne (brakujący wpis tankowania)
 function rkVehLegsRaw(vid){
   const events = [];
-  for (const c of appFuel()){
+  const source = P().costs==='own' ? (S.fuelAll || []).filter(isFuel) : appFuel();
+  for (const c of source){
     if (c.vehicleId!==vid || String(c.note || '').startsWith('Karta:')) continue;
     if (c.flagState!=='ok' && (c.flags || []).some(f => String(f).startsWith('Możliwy duplikat'))) continue;
     events.push({c, date:c.date, ts:c.createdAt, odo:odoAt('tankowanie',c.id,vid,c.odometer)});
@@ -71,7 +72,7 @@ function rkVehLegsRaw(vid){
   for (const e of events){
     const c = e.c;
     if (!c && anchor && (acc || e.odo!==anchor.odo)) continue; // deklaracja przejęcia nie kasuje wcześniejszych litrów
-    if (!(e.odo > 0) || !Number.isFinite(e.odo) || (c && !(Number(c.liters)>0 && Number.isFinite(Number(c.liters)))) ||
+    if ((c && !costOk(c)) || !(e.odo > 0) || !Number.isFinite(e.odo) || (c && !(Number(c.liters)>0 && Number.isFinite(Number(c.liters)))) ||
         (last!=null && e.odo < last)){
       issues.push({date:e.date, why:'Sprawdź licznik lub litry'});
       anchor = last = null; acc = 0; continue;
