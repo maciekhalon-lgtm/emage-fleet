@@ -14,12 +14,14 @@ function drvCardStats(id, from, to){
   // spalanie kierowcy = to samo co w Rankingu kierowców (jego km na odcinkach auta × spalanie odcinka)
   let km_ = 0, l = 0; const veh = new Set();
   rkDrvParts(from, to).forEach(p => { if (p.drv===id){ km_ += p.km; l += p.l; veh.add(p.vid); } });
+  const estimate=rkEstimates(rkLegs(from,to,false,null,true)).get(id);
+  estimate?.vehicles.forEach(vid=>veh.add(vid));
   const bad = name ? badOdometers().filter(x => x.d>=from && x.d<=to && String(x.who || '').includes(name)) : [];
   const flagged = flaggedCosts().filter(c => (fillDriver(c) || c.driverId)===id);
   const susp = typeof fcSuspicious==='function' && name ? fcSuspicious().filter(x => x.lvl==='bad' && x.row.txDate>=from && x.row.txDate<=to && String(fcDriver(x.row, null) || '').includes(name)) : [];
   // usterki i szkody z dni, w których jechał tym autem (wg grafiku)
   const iss = S.issues.filter(i => i.date>=from && i.date<=to && S.bookings.some(b => b.vehicleId===i.vehicleId && crewOf(b).includes(id) && b.from<=i.date && b.to>=i.date)).sort((a, b) => a.date<b.date ? 1 : -1);
-  return {days: days.size, fuel, km: km_, l, rate: km_ >= RK_DRV_MIN_KM ? l / km_ * 100 : null, veh, bad, flagged, susp, iss, acc: iss.filter(i => typeof isAccident==='function' && isAccident(i))};
+  return {...rkSummary(km_,l,estimate),days: days.size, fuel, km: km_, l, rate: km_ >= RK_DRV_MIN_KM ? l / km_ * 100 : null, veh, bad, flagged, susp, iss, acc: iss.filter(i => typeof isAccident==='function' && isAccident(i))};
 }
 
 function openDriverCard(id){
@@ -44,8 +46,10 @@ function openDriverCard(id){
     <div class="field full facts dc-facts">
       ${fact('Dni pracy (grafik)', s.days)}
       ${fact('Tankowania', `${s.fuel.length} · ${fl(sumL)}`)}
-      ${fact('Spalanie na jego odcinkach', s.rate != null ? `${s.rate.toFixed(1).replace('.', ',')} l/100` : '—', rateCls)}
-      ${fact('Przejechane (odcinki)', s.km ? new Intl.NumberFormat('pl-PL').format(Math.round(s.km)) + ' km' : '—')}
+      ${fact(s.estKm?'Łącznie z szacunkiem':'Łącznie z pomiarów', s.overall==null?'—':(s.estKm?'≈ ':'')+s.overall.toFixed(1).replace('.',',')+' l/100 km')}
+      ${fact('Szacunek wg km', s.estKm ? Math.round(s.estKm)+' km · '+fl(s.estL) : '—')}
+      ${fact('Pomiar od 500 km', s.rate != null ? `${s.rate.toFixed(1).replace('.', ',')} l/100` : '—', rateCls)}
+      ${fact('Km pomiaru', s.km ? new Intl.NumberFormat('pl-PL').format(Math.round(s.km)) + ' km' : '—')}
       ${fact('Złe liczniki', s.bad.length, s.bad.length ? 'neg' : '')}
       ${fact('Do wyjaśnienia', s.flagged.length + s.susp.length, s.flagged.length + s.susp.length ? 'neg' : '')}
       ${fact('Usterki / szkody', `${s.iss.length - s.acc.length} / ${s.acc.length}`, s.acc.length ? 'neg' : '')}
