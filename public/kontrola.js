@@ -15,21 +15,22 @@ const ocChecked = () => { const s = odoChecked(); return new Set([...s].filter(k
 let ocMemo = {key: '', list: []};
 function odoEvents(){
   const tol = odoCfg().tol;
-  const key = [S.fuelCardRows.length, S.costs.length, S.bookings.length, (S.gpsOdometer || []).length, (S.odoGps || []).length, tol].join('|');
+  const key = [typeof rkStamp==='undefined' ? 0 : rkStamp, S.fuelCardRows.length, S.costs.length, S.bookings.length, (S.gpsOdometer || []).length, (S.odoGps || []).length, tol].join('|');
   if (ocMemo.key===key) return ocMemo.list;
   const at = new Map((S.odoGps || []).map(g => [g.source + '|' + g.refId, g]));
   const gDay = new Map((S.gpsOdometer || []).filter(g => Number(g.km) >= 50).map(g => [g.vehicleId + '|' + g.day, Number(g.km)]));
   const pairs = fcCompare(S.fuelCardRows.filter(r => r.kind!=='other')).pairs;
   const card2cost = new Map(), usedCost = new Set(), fromCard = new Set(S.fuelCardRows.map(r => r.costId).filter(Boolean));
   pairs.forEach(p => { if (p.cost && !fromCard.has(p.cost.id)){ card2cost.set(p.row.id, p.cost); usedCost.add(p.cost.id); } });
-  const crewAt = (vid, d) => { const b = S.bookings.find(x => x.vehicleId===vid && x.from<=d && x.to>=d); return b ? crewOf(b) : []; };
+  const crewAt = (vid, d, hm) => { const b = bkAt(vid, d, hm); return b ? crewOf(b) : []; };
   const costWho = c => { const id = fillDriver(c) || c.driverId; return id ? [id] : []; };
   const ev = [];
   const push = (o) => {
     const g = at.get(o.gsrc + '|' + o.ref), gps = g && g.gpsKm!=null ? Number(g.gpsKm) : null;
     const gLo = gDay.get(o.vid + '|' + addDays(o.d, -1)), gHi = gDay.get(o.vid + '|' + o.d);
     const rng = gps==null && gLo!=null && gHi!=null && gHi >= gLo ? [gLo, gHi] : null;
-    const vsG = x => x==null || fakeOdo(x) ? null : gps!=null ? x - gps : rng ? (x < rng[0] ? x - rng[0] : x > rng[1] ? x - rng[1] : 0) : null;
+    // licznik sprowadzony do skali GPS (lokalizator może stale pokazywać mniej niż deska)
+    const vsG = x0 => { const x = x0==null || fakeOdo(x0) ? null : x0 - gpsOff(o.vid, x0); return x==null ? null : gps!=null ? x - gps : rng ? (x < rng[0] ? x - rng[0] : x > rng[1] ? x - rng[1] : 0) : null; };
     const cmp = [];
     if (o.drv!=null && vsG(o.drv)!=null) cmp.push(['kierowca – GPS', vsG(o.drv)]);
     if (o.card!=null && vsG(o.card)!=null) cmp.push(['karta – GPS', vsG(o.card)]);
@@ -45,7 +46,7 @@ function odoEvents(){
   S.fuelCardRows.forEach(r => { if (r.kind==='other' || r.odometer==null || !r.vehicleId) return;
     const c = card2cost.get(r.id);
     push({gsrc: 'karta', ref: r.id, vid: r.vehicleId, d: r.txDate, t: (r.txTime || '').slice(0, 5), card: Number(r.odometer), drv: c && c.odometer!=null ? Number(c.odometer) : null,
-      whoIds: c ? costWho(c) : crewAt(r.vehicleId, r.txDate), note: r.station || '', costId: c ? c.id : null}); });
+      whoIds: c ? costWho(c) : crewAt(r.vehicleId, r.txDate, r.txTime), note: r.station || '', costId: c ? c.id : null}); });
   appFuel().forEach(c => { if (c.odometer==null || usedCost.has(c.id) || fromCard.has(c.id)) return;
     push({gsrc: 'tankowanie', ref: c.id, vid: c.vehicleId, d: c.date, t: c.createdAt && ocDay(c.createdAt)===c.date ? ocTime(c.createdAt) : '', card: null, drv: Number(c.odometer), whoIds: costWho(c), note: c.station || '', costId: c.id}); });
   S.bookings.forEach(b => {

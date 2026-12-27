@@ -61,7 +61,7 @@ function svcKm(vid){
   if (svcKmMemo.m.has(vid)) return svcKmMemo.m.get(vid);
   const v = byId('vehicles', vid); let last = null;
   (S.gpsOdometer || []).forEach(g => { if (g.vehicleId===vid && Number(g.km) > 0 && (!last || g.day > last.day)) last = g; });
-  const r = last && diffDays(last.day, today()) <= 3 ? {km: Math.round(Number(last.km)), gps: true, day: last.day}
+  const r = last && diffDays(last.day, today()) <= 3 ? {km: Math.round(Number(last.km) + (gpsAtIdx().off.get(vid) || 0)), gps: true, day: last.day}   // GPS + różnica do licznika na desce
     : {km: v && v.km ? Number(v.km) : null, gps: false, day: last ? last.day : null};
   svcKmMemo.m.set(vid, r); return r;
 }
@@ -204,6 +204,29 @@ function bkDays(b, from, to){
   for (let x = from && b.from < from ? from : b.from; x <= (to && b.to > to ? to : b.to); x = addDays(x, 1)) out.push(x);
   return out;
 }
+/* czy przydział obejmuje dzień d – także nocna zmiana kończąca się następnego dnia (liczy się faktyczne przejęcie i zdanie) */
+const bkOn = (b, d) => (b.from <= d && b.to >= d) || !!(b.pickup && b.pickup.at && b.returned && b.returned.at && String(b.pickup.at).slice(0, 10) <= d && String(b.returned.at).slice(0, 10) >= d);
+/* przydział auta w chwili zdarzenia: najpierw po godzinie przejęcia i zdania, a bez godzin – po dniu */
+function bkAt(vid, d, hm){
+  const bs = S.bookings.filter(b => b.vehicleId===vid), M = 30 * 6e4;
+  const t = /^\d{1,2}:\d{2}/.test(hm || '') ? Date.parse(d + 'T' + hm.slice(0, 5).padStart(5, '0') + ':00') : NaN;
+  if (t){ const hit = bs.filter(b => b.pickupTs && Date.parse(b.pickupTs) - M <= t && (b.returnTs ? Date.parse(b.returnTs) + M >= t : !b.returned && t - Date.parse(b.pickupTs) < 30 * 36e5))
+    .sort((a, b) => String(b.pickupTs).localeCompare(String(a.pickupTs)))[0]; if (hit) return hit; }
+  return bs.find(b => b.from <= d && b.to >= d) || bs.find(b => bkOn(b, d)) || null;
+}
+/* Nierealny wpis tankowania: litry ponad bak albo cena, której nie ma na żadnej stacji (zła waluta, brak przecinka). null = w porządku */
+const FX_ABOUT = {PLN: 1, EUR: 4.3, CZK: 0.175};
+function fuelBad(c){
+  const l = Number(c.liters); if (c.category!=='Paliwo' || !(l > 0)) return null;
+  const n1 = x => String(Math.round(x * 100) / 100).replace('.', ','), tank = Number((byId('vehicles', c.vehicleId) || {}).tankL) || 90;
+  if (l > tank * 1.25) return `${n1(l)} l to więcej, niż mieści bak (${tank} l) – sprawdź przecinek w litrach`;
+  const cur = c.currency || 'PLN', raw = cur==='PLN' ? Number(c.amount) : Number(c.amountOrig); if (!(raw > 0)) return null;
+  const pln = (cur!=='PLN' && Number(c.amount) > 0 ? Number(c.amount) : raw * (Number(c.fxRate) || FX_ABOUT[cur] || 1)) / l, rp = raw / l;
+  if (pln >= 3 && pln <= 15) return null;
+  const hint = cur==='PLN' && rp > 15 && rp * FX_ABOUT.CZK >= 4 && rp * FX_ABOUT.CZK <= 12 ? 'kwota wygląda na korony (CZK), a wpisano złote'
+    : cur!=='PLN' && rp >= 4 && rp <= 12 ? `kwota wygląda na złote, a wpisano ${cur}` : 'sprawdź kwotę, walutę i litry';
+  return `cena wychodzi ${n1(pln)} zł za litr – ${hint}`;
+}
 /* auto przejęte i niezdane „po czasie”: od przejęcia minęło ponad 20 h (nocna zmiana trwa do rana – to nie zaległość);
    bez godziny przejęcia – przydział skończył się przedwczoraj albo wcześniej */
 const bkOverdue = b => !!(b && b.pickup && !b.returned) && (b.pickupTs ? Date.now() - new Date(b.pickupTs).getTime() > 20 * 36e5 && b.to < today() : b.to < addDays(today(), -1));
@@ -211,22 +234,30 @@ const bkOverdue = b => !!(b && b.pickup && !b.returned) && (b.pickupTs ? Date.no
 /* ---- licznik z GPS w chwili wpisu (Geotab, tabela odo_gps) ----
    Spalanie i km kierowców liczymy z GPS: literówka w liczniku nie psuje wyniku. Wpis bez odczytu GPS – licznik kierowcy
    przesunięty o typową różnicę GPS↔licznik auta (np. GPS auta jest stale ~70 km za licznikiem), więc odcinki się nie rozjeżdżają. */
-let gpsAtMemo = {k: '', m: new Map(), off: new Map()};
+let gpsAtMemo = {k: '', m: new Map(), off: new Map(), dif: new Map()};
+const GPS_OFF_N = 9;
+const medOff = ds => { if (ds.length < 2) return 0; const x = ds.map(o => o.d).sort((a, b) => a - b); return x[Math.floor(x.length / 2)]; };
+/* o ile licznik auta wyprzedza GPS przy danym przebiegu (typed – licznik z deski) */
+function gpsOff(vid, typed){
+  const ds = gpsAtIdx().dif.get(vid); if (!ds || ds.length < 2) return 0;
+  return medOff(ds.slice().sort((a, b) => Math.abs(a.g + a.d - typed) - Math.abs(b.g + b.d - typed)).slice(0, GPS_OFF_N));
+}
 function gpsAtIdx(){
   const xs = S.odoGps || [], k = String(typeof rkStamp==='undefined'?0:rkStamp) + '|' + xs.length + '|' + (xs[0] || {}).id + '|' + S.costs.length + '|' + S.bookings.length;
   if (gpsAtMemo.k===k) return gpsAtMemo;
   const m = new Map(); xs.forEach(g => { if (Number(g.gpsKm) > 0) m.set(g.source + '|' + g.refId, Number(g.gpsKm)); });
-  // typowa różnica wpis − GPS dla auta (mediana; tylko różnice do 300 km – większe to pomyłki)
-  const dif = new Map(), add = (vid, typed, gps) => { if (!(typed > 0) || !(gps > 0)) return; const d = typed - gps; if (Math.abs(d) > 300) return; (dif.get(vid) || dif.set(vid, []).get(vid)).push(d); };
+  // różnica wpis − GPS dla auta: lokalizator potrafi gubić ok. 2% km, więc różnica rośnie z przebiegiem.
+  // Bierzemy medianę z 9 najbliższych wpisów (pojedyncza literówka nic nie zmienia; ponad 1500 km to pomyłka).
+  const dif = new Map(), add = (vid, typed, gps) => { if (!(typed > 0) || !(gps > 0)) return; const d = typed - gps; if (Math.abs(d) > 1500) return; (dif.get(vid) || dif.set(vid, []).get(vid)).push({g: gps, d}); };
   S.costs.forEach(c => { if (c.odometer) add(c.vehicleId, Number(c.odometer), m.get('tankowanie|' + c.id)); });
   S.bookings.forEach(b => { if (b.pickup && b.pickup.km) add(b.vehicleId, Number(b.pickup.km), m.get('przejecie|' + b.id)); if (b.returned && b.returned.km) add(b.vehicleId, Number(b.returned.km), m.get('zdanie|' + b.id)); });
-  const off = new Map(); dif.forEach((ds, vid) => { ds.sort((a, b) => a - b); off.set(vid, ds.length >= 2 ? ds[Math.floor(ds.length / 2)] : 0); });
-  gpsAtMemo = {k, m, off};
+  const off = new Map(); dif.forEach((ds, vid) => { ds.sort((a, b) => a.g - b.g); off.set(vid, medOff(ds.slice(-GPS_OFF_N))); });   // off = różnica na dziś
+  gpsAtMemo = {k, m, off, dif};
   return gpsAtMemo;
 }
 /* km w skali GPS dla wpisu: source 'tankowanie' | 'przejecie' | 'zdanie'; typed – licznik wpisany przez kierowcę */
 function odoAt(source, refId, vid, typed){
-  const I = gpsAtIdx(), g = I.m.get(source + '|' + refId), t = Number(typed), ts = t > 0 ? t - (I.off.get(vid) || 0) : null;
+  const I = gpsAtIdx(), g = I.m.get(source + '|' + refId), t = Number(typed), ts = t > 0 ? t - gpsOff(vid, t) : null;
   // wpis zrobiony długo po zdarzeniu (licznik kierowcy różni się od GPS z chwili wpisu o > 150 km) – liczymy z licznika kierowcy
   if (g && ts!=null && Math.abs(ts - g) > 150) return ts;
   if (g) return g;

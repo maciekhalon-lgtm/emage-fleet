@@ -103,9 +103,16 @@ function attentionItems(serviceOnly){
       if (pr) out.push({w:3, html: attRow('info', '', `${pr} ${isPlural(pr,'zmiana danych','zmiany danych','zmian danych')} do akceptacji`, 'np. nowy numer telefonu kierowcy', `<button class="small" data-go="uzytkownicy">Sprawdź</button>`)});
       if (pu) out.push({w:0.5, html: attRow('warn', '', `${pu} ${isPlural(pu,'nowe konto','nowe konta','nowych kont')} do zatwierdzenia`, 'nadaj rolę w Użytkownikach', `<button class="small" data-go="uzytkownicy">Zatwierdź</button>`)});
     }
+    if (P().manage && typeof fillsOver==='function'){
+      const bad = badFuelEntries(), ov = fillsOver();
+      bad.slice(0, 4).forEach(c => out.push({w: 0.8, html: badFuelRow(c)}));
+      ov.slice(0, 4).forEach(x => out.push({w: 1, html: fillOverRow(x)}));
+      const more = Math.max(0, bad.length - 4) + Math.max(0, ov.length - 4);
+      if (more) out.push({w: 3, html: attRow('warn', '', `i ${more} ${isPlural(more, 'inne tankowanie', 'inne tankowania', 'innych tankowań')} do kontroli`, 'pełna lista w Paliwo → Spalanie', `<button class="small" data-go="spalanie">Pokaż</button>`)});
+    }
     if (P().manage && typeof fillsOpen==='function' && optOn('fuelFills')) fillsOpen().slice(0, 6).forEach(f => out.push({w: f.status==='brak' ? 2.5 : 1, html: fillRow(f, true)}));
     if (P().manage && flaggedCosts().length > 1) out.push({w: 0.9, html: attRow('warn', '', `${flaggedCosts().length} ${isPlural(flaggedCosts().length, 'tankowanie', 'tankowania', 'tankowań')} do wyjaśnienia`, 'jeśli wszystkie są w porządku – zaakceptuj je jednym kliknięciem', flagAllBtn(flaggedCosts().length))});
-    if (P().manage) flaggedCosts().slice(0, 6).forEach(c => out.push({w: c.flagState==='explain' ? 3 : 1, html: flagRow(c, true)}));
+    if (P().manage) flaggedCosts().filter(c => !fuelBad(c)).slice(0, 6).forEach(c => out.push({w: c.flagState==='explain' ? 3 : 1, html: flagRow(c, true)}));
     if (flaggedCosts().length > 6) out.push({w:3, html: attRow('warn', '', `i ${flaggedCosts().length - 6} innych tankowań do wyjaśnienia`, 'pełna lista w Paliwo → Spalanie', `<button class="small" data-go="spalanie">Pokaż</button>`)});
     if (P().manage && typeof noDriverDays==='function'){   // GPS: auto jeździło, a nikt go nie miał w aplikacji (ostatnie 3 pełne dni)
       const nd = noDriverDays(addDays(today(), -3), addDays(today(), -1));

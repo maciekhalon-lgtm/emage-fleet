@@ -22,6 +22,7 @@ function rkVehLegs(vid){
   if (rkLegMemo.m.has(vid)) return rkLegMemo.m.get(vid);
   const r = rkVehLegsRaw(vid); rkLegMemo.m.set(vid, r); return r;
 }
+const RK_GAP_KM = 5;
 // Rozliczaj cały pomiar przed przycięciem okresu. Sam autor tankowania nie dowodzi, kto jechał.
 function rkAssignment(x){
   const reject = why => ({why});
@@ -44,15 +45,16 @@ function rkAssignment(x){
   const first = hits[0], last = hits[hits.length-1], driverId = first.b.driverId;
   if (hits.some(h=>h.b.driverId!==driverId)) return reject('Zmiana kierowcy między tankowaniami');
   if (first.start>x.d0 || last.end<x.date) return reject('Pomiar poza datami zmian');
-  let cursor = x.a, prev;
+  let cursor = x.a, free = 0, prev;   // free – km bez przydziału; do 5 km to zaokrąglenie licznika i przestawienie auta
   for (const h of hits){
-    if (h.a>cursor) return reject('Luka w przebiegu między przydziałami');
-    if (h.a<cursor || h.end<h.start || (prev && (prev.end>h.start ||
+    if (h.a>cursor) free += h.a-cursor;
+    if (free>RK_GAP_KM) return reject('Luka w przebiegu między przydziałami');
+    if (cursor-h.a>RK_GAP_KM || h.end<h.start || (prev && (prev.end>h.start ||
         Date.parse(prev.b.returnTs)>Date.parse(h.b.pickupTs)))) return reject('Nakładające się lub niespójne zmiany');
-    cursor=h.z;
+    cursor=Math.max(cursor,h.z);
     prev=h;
   }
-  if (cursor!==x.z) return reject('Niepełne pokrycie przebiegu');
+  if (free+x.z-cursor>RK_GAP_KM) return reject('Niepełne pokrycie przebiegu');
   if (x.c.coDriverId || (x.drv && x.drv!==driverId)) return reject('Inna obsada przy tankowaniu');
   if (Date.parse(x.c.createdAt)>Date.parse(last.b.returnTs)) return reject('Wpis tankowania po zdaniu');
   return {owner:last.b, shifts:hits.map(h=>h.b.id)};

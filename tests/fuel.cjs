@@ -67,8 +67,10 @@ assert.equal(rkDrvParts(d,d).length,0);
 assert.equal(estimates(d,d).get('one').km,300);
 assert.equal(estimates(t,t).get('one').l,33);
 assert.equal(estimates().size,0);
-next.pickup.km=1301; rkStamp++; assert.equal(parts().length,0);
-next.pickup.km=1299; rkStamp++; assert.equal(parts().length,0);
+next.pickup.km=1305; rkStamp++; assert.equal(parts().length,1);
+next.pickup.km=1306; rkStamp++; assert.equal(parts().length,0);
+next.pickup.km=1295; rkStamp++; assert.equal(parts().length,1);
+next.pickup.km=1294; rkStamp++; assert.equal(parts().length,0);
 next.pickup.km=1300; next.coDriverId='two'; rkStamp++; assert.equal(parts().length,0);
 delete next.coDriverId;
 S.costs[1].driverId='two'; rkStamp++; assert.equal(parts().length,0);
@@ -134,5 +136,30 @@ const blended=rkSummary(600,60,{km:200,l:28});
 assert.equal(blended.overall,11);
 assert.equal(blended.totalL,88);
 assert.equal(rkSummary(0,0).overall,null);
+// v340: różnica licznik − GPS rośnie z przebiegiem; stare wpisy nie zaniżają dzisiejszej, literówka jej nie psuje
+S.bookings=[]; S.costs=[]; S.odoGps=[];
+for (let i=0;i<30;i++){ const g=10000+i*700, id='g'+i; S.costs.push({...fuel(g+50+i*14,50,true),id}); S.odoGps.push({source:'tankowanie',refId:id,gpsKm:g}); }
+S.costs[29].odometer+=1000; rkStamp++;
+assert.ok(Math.abs(gpsAtIdx().off.get(vid)-(50+26*14))<=30);
+assert.ok(Math.abs(gpsOff(vid,10050)-50)<=60);
+assert.ok(gpsOff(vid,S.costs[25].odometer)>350);
+S.gpsOdometer=[{vehicleId:vid,day:today(),km:30300}];
+assert.ok(svcKm(vid).km>30650);
+// v340: nierealne wpisy – zła waluta, brak przecinka
+const F=(liters,amount,currency='PLN',amountOrig=null)=>({category:'Paliwo',vehicleId:vid,liters,amount,currency,amountOrig});
+assert.equal(fuelBad(F(73.4,480)),null);
+assert.equal(fuelBad(F(20,140,'CZK',800)),null);
+assert.match(fuelBad(F(30,1185)),/korony/);
+assert.match(fuelBad(F(73.8,2131.52,'EUR',491.04)),/złote/);
+assert.match(fuelBad(F(7533,500)),/bak/);
+assert.equal(fuelBad({...F(7533,500),category:'AdBlue'}),null);
+// v340: nocna zmiana kończy się następnego dnia
+const night={id:'n',vehicleId:vid,driverId:'one',from:d,to:d,pickup:{at:d,km:1},pickupTs:'2026-12-31T20:00:00',returned:{at:t,km:2},returnTs:'2027-01-01T05:00:00'};
+const dayB={id:'m',vehicleId:vid,driverId:'two',from:t,to:t,pickup:{at:t,km:2},pickupTs:'2027-01-01T08:00:00',returned:null};
+S.bookings=[dayB,night];
+assert.ok(bkOn(night,t));
+assert.equal(bkAt(vid,t,'03:30').id,'n');
+assert.equal(bkAt(vid,t,'12:00').id,'m');
+S.bookings=[]; S.costs=[]; S.odoGps=[]; S.gpsOdometer=[]; rkStamp++;
 saveHandover({kind:'return',vehicleId:vid,minKm:1000}).then(()=>console.log('OK: paliwo, przebiegi, anulowanie niepełnego zwrotu'));
 `,ctx);

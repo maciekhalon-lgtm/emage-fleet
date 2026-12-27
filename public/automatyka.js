@@ -75,12 +75,14 @@ let flagAllArm = 0;
 const flagAllBtn = n => { const armed = Date.now() - flagAllArm < 5000;
   return `<button type="button" class="small ${armed ? 'warn' : 'primary'}" data-flag-all title="Wszystkie tankowania z listy są w porządku – flagi znikną">${ic('check')}${armed ? `Na pewno? Akceptuję ${n}` : `Akceptuję wszystkie (${n})`}</button>`; };
 async function flagAllOk(){
-  const ids = flaggedCosts().map(c => c.id); if (!ids.length) return;
+  const all = flaggedCosts(), ids = all.filter(c => !fuelBad(c)).map(c => c.id), left = all.length - ids.length;
+  if (!ids.length) return toast(left ? 'Zostały tylko nierealne wpisy – popraw litry, kwotę albo walutę' : 'Nie ma nic do akceptacji');
   if (Date.now() - flagAllArm > 5000){ flagAllArm = Date.now(); render(); setTimeout(() => { if (Date.now() - flagAllArm >= 5000) render(); }, 5100); return; }
   flagAllArm = 0;
-  try { await dbBulkUpdate('costs', ids, {flagState: 'ok'}); toast(`Zaakceptowano ${ids.length} ${isPlural(ids.length, 'tankowanie', 'tankowania', 'tankowań')}`); render(); } catch(err){ handleWriteErr(err); render(); }
+  try { await dbBulkUpdate('costs', ids, {flagState: 'ok'}); toast(`Zaakceptowano ${ids.length} ${isPlural(ids.length, 'tankowanie', 'tankowania', 'tankowań')}` + (left ? ` · do poprawy zostało ${left}` : '')); render(); } catch(err){ handleWriteErr(err); render(); }
 }
 async function flagOk(id){
+  const c = byId('costs', id), fb = c && fuelBad(c); if (fb) return toast('Najpierw popraw wpis: ' + fb);
   try { await db.collection('costs').doc(id).update({flagState:'ok'}); toast('Zaakceptowano tankowanie'); } catch(err){ handleWriteErr(err); }
 }
 /* Kierowca: prośby kierownika o wyjaśnienie */
@@ -319,4 +321,46 @@ document.addEventListener('click', async e => {
     else { await db.collection('fuelFills').doc(id).update({status: 'zaakceptowane', decidedBy: me.id, decidedAt: at}); toast('Zaakceptowano – bez wpisu'); }
     render();
   } catch(err){ handleWriteErr(err); }
+});
+
+/* ---------- wpis większy niż wzrost w baku (GPS) ---------- */
+/* Czujniki aut są różnie skalibrowane, dlatego litry z GPS mnożymy przez typowy stosunek wpis / GPS tego auta:
+   mediana innych kierowców (min. 3 tankowania), a gdy auto ma jednego kierowcę – dolna ćwiartka wszystkich tankowań auta. */
+const FILL_OVER = 8;   // l
+const fillPairs = () => (S.fuelFills || []).filter(f => f.costId && Number(f.litres) > 0).map(f => { const c = byId('costs', f.costId); return c && Number(c.liters) > 0 && !fuelBad(c) ? {f, c, drv: fillDriver(c) || '', g: Number(f.litres), l: Number(c.liters)} : null; }).filter(Boolean);
+function fillsOver(){
+  if (!P().manage || !optOn('fuelFills')) return [];
+  const all = fillPairs(), from = addDays(today(), -30), out = [];
+  const good = x => x.g >= 25 && Number(x.f.pctAfter) >= 95 && Number(x.f.pctBefore) <= 60;   // tylko porządne tankowania do pełna
+  all.forEach(x => {
+    if (x.f.decidedAt || x.c.flagState==='explain' || x.c.flagState==='ok' || x.f.status!=='wpisane' || x.f.at.slice(0, 10) < from || !good(x)) return;
+    const car = all.filter(y => y.f.vehicleId===x.f.vehicleId && good(y)), oth = car.filter(y => y.drv!==x.drv);
+    const q = (xs, p) => { const r = xs.map(y => y.l / y.g).sort((a, b) => a - b); return r[Math.floor((r.length - 1) * p)]; };
+    const k = oth.length >= 3 ? q(oth, 0.5) : car.length >= 3 ? q(car, 0.25) : null; if (k==null) return;
+    const exp = x.g * Math.max(1, k), over = x.l - exp;
+    if (over > FILL_OVER) out.push({...x, exp, over});
+  });
+  return out.sort((a, b) => a.f.at < b.f.at ? 1 : -1);
+}
+const L1 = n => n.toFixed(1).replace('.', ',');
+function fillOverRow(x){
+  const t = new Date(x.f.at).toLocaleString('pl-PL', {timeZone: 'Europe/Warsaw', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
+  return attRow('warn', x.f.vehicleId, `Wpis większy niż wzrost w baku – o ok. ${Math.round(x.over)} l`,
+    `${t} · ${esc(dName(x.drv) || 'kierowca nieustalony')} · wpis ${L1(x.l)} l, w baku przybyło ok. ${L1(x.exp)} l · ${Math.round(x.f.pctBefore)}% → ${Math.round(x.f.pctAfter)}%`,
+    `<button type="button" class="small" data-over-ask="${esc(x.f.id)}">Wyjaśnij</button><button type="button" class="small ghost" data-over-ok="${esc(x.f.id)}" title="Różnica wyjaśniona – pozycja zniknie z listy">W porządku</button>`);
+}
+/* wpisy, których nie da się zaakceptować – trzeba poprawić litry, kwotę albo walutę */
+const badFuelEntries = () => P().manage ? S.costs.filter(c => c.date >= addDays(today(), -60) && fuelBad(c)).sort((a, b) => a.date < b.date ? 1 : -1) : [];
+const badFuelRow = c => attRow('bad', c.vehicleId, 'Nierealny wpis tankowania', `${fdate(c.date)} · ${esc(dName(fillDriver(c)) || '—')} · ${esc(fuelBad(c))}`, `<button type="button" class="small primary" data-edit="costs" data-id="${esc(c.id)}">Popraw</button>`);
+function fillsOverPanel(){
+  const bad = badFuelEntries(), xs = fillsOver(); if (!bad.length && !xs.length) return '';
+  return `<div class="panel confirms"><div class="sec-head"><h3>Kontrola tankowań</h3><span class="pill warn">${bad.length + xs.length}</span></div><div class="att">${bad.map(badFuelRow).join('')}${xs.map(fillOverRow).join('')}</div>
+    ${xs.length ? `<p class="muted small sec-empty">Litry z wpisu porównane z czujnikiem paliwa, z poprawką na dane auto. Czujnik myli się o kilka litrów, więc to sygnał do sprawdzenia z paragonem, a nie dowód.</p>` : ''}</div>`;
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-over-ask],[data-over-ok]'); if (!b || !P().manage) return;
+  const f = byId('fuelFills', b.dataset.overAsk || b.dataset.overOk); if (!f) return;
+  if (b.dataset.overAsk){ const x = fillsOver().find(y => y.f.id===f.id); if (!x) return; openFlagAsk(x.c.id); const q = $('#fq');
+    if (q && !x.c.flagQuestion) q.value = `Wpisane jest ${L1(x.l)} l, a według czujnika do baku weszło ok. ${L1(x.exp)} l. Skąd różnica? Dodaj proszę zdjęcie paragonu.`; return; }
+  try { await db.collection('fuelFills').doc(f.id).update({decidedBy: me.id, decidedAt: new Date().toISOString()}); toast('Oznaczono jako wyjaśnione'); render(); } catch(err){ handleWriteErr(err); }
 });

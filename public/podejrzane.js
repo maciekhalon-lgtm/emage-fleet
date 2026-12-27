@@ -54,7 +54,7 @@ function fcSuspicious(){
   // poza grafikiem – tylko dla aut, dla których grafik w tym tygodniu jest prowadzony
   rows.forEach(r => {
     const bs = S.bookings.filter(b => b.vehicleId===r.vehicleId);
-    if (!bs.length || bs.some(b => b.from<=r.txDate && b.to>=r.txDate)) return;
+    if (!bs.length || bs.some(b => bkOn(b, r.txDate))) return;
     const a = addDays(r.txDate, -3), z = addDays(r.txDate, 3);
     if (bs.some(b => b.from<=z && b.to>=a)) add(r, 'Auto nie było tego dnia w grafiku', 'warn');
   });

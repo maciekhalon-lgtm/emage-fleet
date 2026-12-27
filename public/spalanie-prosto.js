@@ -54,12 +54,11 @@ function spChecks(from,to){
     for (const x of legs.issues) add(v.id,x.date,x.why);
     for (const x of legs) if (!rkOwner(rkDriverLeg(x))) add(v.id,x.date,'Tylko auto · '+x.km+' km bez jednoznacznego przypisania');
   }
-  for (const r of S.fuelCardRows || []){
-    if (r.kind==='other' || !(Number(r.liters)>0)) continue;
-    const c = r.costId && byId('costs',r.costId);
-    if (!c || String(c.note || '').startsWith('Karta:')) add(r.vehicleId,r.txDate,'Karta bez powiązanego wpisu kierowcy');
-    else if (c.vehicleId!==r.vehicleId || Math.abs(Number(c.liters)-Number(r.liters))>0.01)
-      add(r.vehicleId,r.txDate,'Sprawdź auto i litry na karcie');
+  // karta ↔ wpis kierowcy: to samo dopasowanie co w Kartach paliwowych (auto, dzień ±1, litry)
+  const cards = (S.fuelCardRows || []).filter(r => r.kind!=='other' && Number(r.liters)>0);
+  if (cards.length) for (const {row:r,cost:c,issues} of fcCompare(cards).pairs){
+    if (!c) add(r.vehicleId,r.txDate,'Karta bez wpisu kierowcy · '+fl(r.liters));
+    else { const l = issues.find(x=>x.startsWith('litry')); if (l) add(r.vehicleId,r.txDate,'Karta i wpis: '+l); }
   }
   if (!rows.length) return '';
   return `<details class="panel fold"><summary>Do sprawdzenia (${rows.length})</summary>${rows.sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<p>${fdate(x.date)} · ${esc(x.label)}</p>`).join('')}</details>`;
@@ -96,8 +95,8 @@ function viewFuelSimple(){
   const none = D.none.length ? `<details class="panel fold"><summary class="sec-head"><h3>Bez danych</h3><span class="count">${D.none.length} ${isPlural(D.none.length, 'auto', 'auta', 'aut')}</span></summary>
     <p class="muted small" style="margin:0 0 8px">Za mało tankowań z licznikiem w tym okresie.</p><div class="sp-none">${D.none.map(r => `<span data-sp-veh="${esc(r.v.id)}" class="click">${plate(r.v.plate)}</span>`).join('')}</div></details>` : '';
   const note = D.ok.length ? `<p class="muted small">Auta porównujemy w obrębie klasy (do 2,5 t / powyżej 2,5 t – ustawiasz w danych auta). „Średnia auta” – jego spalanie z ostatnich 6 miesięcy; obok różnica: ile teraz pali więcej (+) albo mniej (−) niż zwykle.</p>` : '';
-  const fl = (typeof fillsPanel==='function' ? fillsPanel() : '') + (typeof flagsPanel==='function' ? flagsPanel() : '');   // tankowania z GPS bez wpisu + do wyjaśnienia
-  return head + spChecks(D.from,D.to) + (fl ? `<div style="margin-bottom:20px">${fl}</div>` : '') + kpi + tbl + none + note;
+  const fuelP = (typeof fillsOverPanel==='function' ? fillsOverPanel() : '') + (typeof fillsPanel==='function' ? fillsPanel() : '') + (typeof flagsPanel==='function' ? flagsPanel() : '');   // tankowania z GPS bez wpisu + do wyjaśnienia
+  return head + spChecks(D.from,D.to) + (fuelP ? `<div style="margin-bottom:20px">${fuelP}</div>` : '') + kpi + tbl + none + note;
 }
 function openSpVehicle(vid){
   const v = byId('vehicles', vid); if (!v) return;

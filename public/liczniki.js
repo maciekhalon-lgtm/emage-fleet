@@ -40,8 +40,8 @@ function badOdometers(){
     const gps = new Map((S.gpsOdometer || []).filter(g => g.vehicleId===v.id && Number(g.km) >= 50).map(g => [g.day, Number(g.km)]));
     all.forEach(x => {
       // licznik z dnia D musi się mieścić między GPS z końca dnia D-1 a GPS z końca dnia D (± 100 km tolerancji)
-      const fake = fakeOdo(x.odo), dd = String(x.d).slice(0, 10), gLo = gps.get(addDays(dd, -1)), gHi = gps.get(dd);
-      if (!fake && gLo!=null && gHi!=null && gHi >= gLo && (x.odo < gLo - 100 || x.odo > gHi + 100)){ out.push({...x, vid: v.id, kind: 'niezgodny z GPS', lo: Math.round(gLo), hi: Math.round(gHi)}); return; }
+      const fake = fakeOdo(x.odo), dd = String(x.d).slice(0, 10), gLo = gps.get(addDays(dd, -1)), gHi = gps.get(dd), go = fake ? 0 : gpsOff(v.id, x.odo);
+      if (!fake && gLo!=null && gHi!=null && gHi >= gLo && (x.odo - go < gLo - 100 || x.odo - go > gHi + 100)){ out.push({...x, vid: v.id, kind: 'niezgodny z GPS', lo: Math.round(gLo + go), hi: Math.round(gHi + go)}); return; }
       if (!fake && !badSet.has(x)) return;
       const {lo, hi} = near(x);
       const kind = fake ? 'zmyślony' : lo && x.odo < lo.odo ? 'cofnięty / za mały' : hi && x.odo > hi.odo ? 'za duży (literówka?)' : 'nierealny skok';

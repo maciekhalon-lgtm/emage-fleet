@@ -157,7 +157,7 @@ const fcAnchorApp = (vid, imp) => appFuel().filter(c => c.vehicleId===vid && c.d
 /* Kierowca przy tankowaniu z karty: z wpisu albo z grafiku w tym dniu */
 function fcDriver(r, c){
   if (c) return dName(fillDriver(c) || c.driverId) || '';
-  const b = S.bookings.find(x => x.vehicleId===r.vehicleId && x.from<=r.txDate && x.to>=r.txDate);
+  const b = bkAt(r.vehicleId, r.txDate, r.txTime);
   return b ? crewName(b) : '';
 }
 /* tankowanie z karty bez grafiku: „brak w grafiku” + kto odpowiada za auto (to nie znaczy, że tankował) */
@@ -598,8 +598,9 @@ document.addEventListener('click', e => {
 /* Przypomnienie o imporcie: dla każdego dostawcy – ostatni koniec okresu; jeśli minęło > 20 dni, czekamy na kolejne zestawienie */
 function fcImportDue(){
   if (!P().manage) return [];
-  const last = {};
-  (S.fuelCardImports || []).forEach(i => { const p = (i.provider || 'karty').trim(); if (i.periodTo && (!last[p] || i.periodTo > last[p])) last[p] = i.periodTo; });
+  // import bez wpisanego dostawcy nie jest osobnym dostawcą, jeśli są zestawienia z nazwą
+  const last = {}, named = (S.fuelCardImports || []).some(i => (i.provider || '').trim());
+  (S.fuelCardImports || []).forEach(i => { const p = (i.provider || '').trim() || (named ? '' : 'karty'); if (!p) return; if (i.periodTo && (!last[p] || i.periodTo > last[p])) last[p] = i.periodTo; });
   return Object.entries(last).filter(([, d]) => diffDays(d, today()) > 20).map(([provider, d]) => ({provider, last: d, from: addDays(d, 1)}));
 }
 
