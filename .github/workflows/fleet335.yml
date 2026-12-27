@@ -17,3 +17,4 @@ jobs:
       - run: node tests/schema335.cjs
       - run: node tests/update335.cjs
       - run: node tests/fuel.cjs
+      - run: node tests/powiadomienia.cjs
