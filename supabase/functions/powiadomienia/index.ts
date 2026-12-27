@@ -147,6 +147,18 @@ export function itemsFor(p: Row, d: Data, today: string): {pri: number; text: st
   return out;
 }
 
+/* O ile licznik na desce wyprzedza GPS (lokalizator potrafi gubić ok. 2% km): mediana z 9 ostatnich wpisów auta – jak gpsAtIdx w aplikacji */
+export function odoOffsets(gps: Row[], costs: Row[], bookings: Row[]){
+  const typed = new Map<string, number>();
+  costs.forEach(c => { if (Number(c.odometer) > 0) typed.set('tankowanie|' + c.id, Number(c.odometer)); });
+  bookings.forEach(b => { if (Number(b.pickup_km) > 0) typed.set('przejecie|' + b.id, Number(b.pickup_km)); if (Number(b.return_km) > 0) typed.set('zdanie|' + b.id, Number(b.return_km)); });
+  const dif = new Map<string, {g: number; d: number}[]>();
+  gps.forEach(x => { const t = typed.get(x.source + '|' + x.ref_id), g = Number(x.gps_km); if (!t || !(g > 0) || Math.abs(t - g) > 1500) return;
+    if (!dif.has(x.vehicle_id)) dif.set(x.vehicle_id, []); dif.get(x.vehicle_id)!.push({g, d: t - g}); });
+  const off = new Map<string, number>();
+  dif.forEach((ds, vid) => { if (ds.length < 2) return; const m = ds.sort((a, b) => a.g - b.g).slice(-9).map(x => x.d).sort((a, b) => a - b); off.set(vid, m[Math.floor(m.length / 2)]); });
+  return off;
+}
 /* Podsumowanie tygodnia dla kierownika floty (wysyłane w poniedziałek rano). */
 export function weekly(d: Data, today: string, costs: Row[]){
   const w0 = addDays(today, -7), w1 = addDays(today, -14);
@@ -1121,10 +1133,15 @@ Deno.serve(async (req) => {
     settings: await load('settings'),
     cardRows: await load('fuel_card_rows', b => b.gte('tx_date', addDays(today, -35))),
   };
-  // przebieg do terminów na km (olej, rozrząd): licznik GPS z ostatnich 3 dni, a bez niego najwyższy zapisany (jak w aplikacji)
+  // przebieg do terminów na km (olej, rozrząd): licznik GPS z ostatnich 3 dni + różnica do licznika na desce, a bez GPS najwyższy zapisany (jak w aplikacji)
   { const gps = await load('gps_odometer', b => b.gte('day', addDays(today, -3)));
+    // baza oddaje najwyżej 1000 wierszy naraz – pobieramy partiami
+    const pages = async (t: string, cols: string, q: (x: any) => any) => { const out: Row[] = []; for (let i = 0; i < 20000; i += 1000){ const {data} = await q(sb.from(t).select(cols)).order('id').range(i, i + 999); out.push(...(data || [])); if (!data || data.length < 1000) break; } return out; };
+    const from = addDays(today, -60);
+    const off = odoOffsets(await pages('odo_gps', 'id, source, ref_id, vehicle_id, gps_km', b => b.neq('source', 'karta').not('gps_km', 'is', null).gte('at', from)),
+      await pages('costs', 'id, odometer', b => b.not('odometer', 'is', null).gte('date', from)), d.bookings);
     const last = new Map<string, Row>(); gps.forEach((g: Row) => { if (Number(g.km) > 0 && (!last.has(g.vehicle_id) || g.day > (last.get(g.vehicle_id) as Row).day)) last.set(g.vehicle_id, g); });
-    d.vehicles.forEach((v: Row) => { const g = last.get(v.id); if (g) v.km_svc = Math.round(Number(g.km)); }); }
+    d.vehicles.forEach((v: Row) => { const g = last.get(v.id); if (g) v.km_svc = Math.round(Number(g.km) + (off.get(v.id) || 0)); }); }
   // raport e-mail (Resend): adresy w ustawieniach 'report_email', klucz RESEND_API_KEY w sekretach funkcji
   const mailWeekly = async () => {
     const cfg = (d.settings.find(x => x.key === 'report_email') || {}).value || {};
