@@ -18,3 +18,4 @@ jobs:
       - run: node tests/update335.cjs
       - run: node tests/fuel.cjs
       - run: node tests/powiadomienia.cjs
+      - run: node tests/odswiezanie.cjs
