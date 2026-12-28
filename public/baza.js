@@ -338,6 +338,24 @@ async function refreshGpsEst(){
   if (P().manage) return;
   try { const {data, error} = await sb.rpc('odo_gps_all'); if (error) return; S.gpsEst = new Map((data || []).map(r => [r.vehicle_id, {km: Number(r.km), day: r.day}])); } catch(_){}
 }
+/* Telefon usypia aplikację w tle i zrywa odświeżanie na żywo – po powrocie, odzyskaniu zasięgu albo nowym powiadomieniu
+   pobieramy dane od nowa. Odczyty GPS i karty paliwowe (dużo wierszy) najwyżej co 10 minut. */
+const HEAVY = ['gpsOdometer','odoGps','fuelCardRows','fuelCardImports'];
+let liveLost = false, hiddenAt = 0, catchAt = 0, catchBusy = false;
+async function catchUp(force = false){
+  if (dbState!=='live' || !me || !roleOf() || navigator.onLine===false || catchBusy || (!force && Date.now() - catchAt < 15000)) return;
+  catchBusy = true; catchAt = Date.now();
+  try { await Promise.all([...COLS, ...(P().manage ? ['members'] : [])].filter(c => !HEAVY.includes(c) || Date.now() - (refreshTimes.get(c) || 0) > 10 * 60000).map(refresh)); refreshGpsEst(); }
+  finally { catchBusy = false; }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenAt = Date.now(); else if (hiddenAt && Date.now() - hiddenAt > 10000) catchUp(); });
+window.addEventListener('pageshow', e => { if (e.persisted) catchUp(true); });
+window.addEventListener('online', () => catchUp(true));
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => {
+  const d = e.data || {}; if (d.emage!=='push' && d.emage!=='open') return;
+  catchUp(true);
+  if (d.emage==='open' && d.hash && $('#scrim').hidden) location.hash = d.hash;   // otwarty formularz zostaje
+});
 async function loadAll(){
   refreshErrors.clear();refreshTimes.clear();
   db = dbApi;
@@ -357,8 +375,8 @@ async function loadAll(){
     queueRefresh(col);
   }));
   channel.subscribe(status => {
-    if (status==='SUBSCRIBED') setSync('live', 'Dane na żywo');
-    else if (status==='CHANNEL_ERROR' || status==='TIMED_OUT'){ setSync('err', 'Odświeżanie na żywo wstrzymane'); }
+    if (status==='SUBSCRIBED'){ setSync('live', 'Dane na żywo'); if (liveLost){ liveLost = false; catchUp(true); } }   // po zerwanym połączeniu dociągamy to, co przyszło w międzyczasie
+    else if (status==='CHANNEL_ERROR' || status==='TIMED_OUT'){ liveLost = true; setSync('err', 'Odświeżanie na żywo wstrzymane'); }
   });
   if (stopsChannel) sb.removeChannel(stopsChannel);
   if (stopsReady) stopsChannel = sb.channel('przystanki').on('postgres_changes', {event:'*', schema:'public', table:'route_stops'}, () => queueRefresh('routeStops')).subscribe();

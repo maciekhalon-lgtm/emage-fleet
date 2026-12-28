@@ -2327,10 +2327,14 @@ body:has(#env-bar) .dm-tools{top:calc(86px + var(--sat))}
 .d-endday-btns .d-main{margin-top:0}
 .ho-gps{display:flex;align-items:center;gap:6px;margin-top:4px}
 /* mechanik – zgłoszenia do potwierdzenia */
-.mech-panel{border-color:var(--warn)}
+.mech-panel{border-color:var(--warn)} .mech-panel .sec-head{flex-wrap:nowrap;align-items:center}
 .mech-row{align-items:center}
 .mech-act{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
-@media (max-width:560px){.mech-row{flex-wrap:wrap}.mech-act{width:100%}}
+@media (max-width:560px){
+  .mech-row{grid-template-columns:minmax(0,1fr);justify-items:start;gap:8px;padding:14px 16px}
+  .mech-act{width:100%;margin-left:0;justify-content:flex-start}
+  .mech-act .primary{order:-1}
+}
 /* link śledzenia dla klienta */
 .tr-link{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
 .tr-link input{flex:1 1 260px;min-width:0;font-size:14px}
