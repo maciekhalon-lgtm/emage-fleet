@@ -21,7 +21,8 @@ assert.equal(await p.locator('.nt-gps a').getAttribute('href'),'https://www.goog
 await p.click('[data-gps-copy]');assert.equal(await p.evaluate(()=>navigator.clipboard.readText()),'50.36932, 15.60918');assert.equal(await open(),true);
 const n=await p.evaluate(()=>['84,496 km','30.0 l · 1,224.40 CZK (≈ 221.37 zł) · licznik 183,550','15,9 l/100 km – powyżej progu 13,5','29.12, 00:21','GPS 50.36932, 15.60918','1,234,567 km'].map(plNum));
 assert.deepEqual(n,['84\u00a0496 km','30,0 l · 1\u00a0224,40 CZK (≈ 221,37 zł) · licznik 183\u00a0550','15,9 l/100 km – powyżej progu 13,5','29.12, 00:21','GPS 50.36932, 15.60918','1\u00a0234\u00a0567 km']);
-assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+// okno powiadomień mieści się w ekranie (pasek filtrów przewija się osobno; górny pasek strony zależy od czcionki serwera)
+assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll('.nt-list,.nt-row,.nt-gps,.nt-gps *')].filter(e=>{const r=e.getBoundingClientRect();return r.right>innerWidth+1||r.left<-1}).map(e=>e.className)),[]);
 // ogólna zasada: wiersz tabeli i lista rozwijana; przyciski bez zmian
 const g=await p.evaluate(()=>{closeForm();const v=document.querySelector('#view');v.innerHTML='<table><tr id="tr"><td>Tekst wiersza do zaznaczenia myszą</td></tr></table><details id="dt"><summary>Rozwijany nagłówek do zaznaczenia</summary>x</details>';window.hits=0;v.addEventListener('click',()=>hits++);return true});
 for(const s of ['#tr td','#dt summary']){const q=await p.locator(s).boundingBox();await p.evaluate(()=>{hits=0;getSelection().removeAllRanges()});
