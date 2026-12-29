@@ -255,3 +255,14 @@ document.addEventListener('click', e => {
   if (b){ e.preventDefault(); e.stopPropagation(); const x = fabItems()[Number(b.dataset.fabI)]; fabClose(); if (x) x[2](); return; }
   if (m && !m.hidden && !e.target.closest('#fab')) fabClose();
 }, true);
+
+/* Zaznaczanie tekstu w klikalnych wierszach (listy, tabele, karty): puszczenie myszy po zaznaczeniu nie jest kliknięciem.
+   Przyciski, linki, pola i mapa działają bez zmian. Nasłuch na window – przed wszystkimi innymi. */
+let selDown = null;
+const selText = () => { const s = window.getSelection && getSelection(); return s && !s.isCollapsed && String(s).trim() ? s : null; };
+window.addEventListener('pointerdown', e => { selDown = {x: e.clientX, y: e.clientY, touchSel: e.pointerType==='touch' && !!selText()}; }, true);
+window.addEventListener('click', e => {
+  const d = selDown; selDown = null;
+  if (!d || !e.detail || !(e.target instanceof Element) || e.target.closest('button,a[href],input,select,textarea,label,[contenteditable],.leaflet-container')) return;
+  if (d.touchSel || (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4 && selText())){ e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);

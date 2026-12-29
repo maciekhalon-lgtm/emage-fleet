@@ -25,6 +25,21 @@ function notifGroup(xs){
     if (n===1) Object.assign(g, {vehicleId: g.group[0].vehicleId, refId: g.group[0].refId}); else g.go = 'karty'; });
   return out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
+/* treść z bazy ma zapis angielski (84,496 km, 1,224.40 CZK) – pokazujemy po polsku (84 496 km, 1 224,40 CZK) */
+const plNum = s => String(s ?? '').replace(/(^|[^\d.,])(\d{1,3}(?:,\d{3})+)(\.\d+)?(?![\d,])/g, (_, a, n, f) => a + n.replace(/,/g, '\u00a0') + (f ? f.replace('.', ',') : ''))
+  .replace(/(^|[^\d.,])(\d+)\.(\d{1,2})(?=\s?(?:l|zł|CZK|EUR|PLN|km)(?![a-ząćęłńóśźż]))/g, '$1$2,$3');
+/* współrzędne w treści → Mapa (Google) i Kopiuj */
+function gpsBtns(s){
+  const m = String(s || '').match(/GPS (-?\d{1,2}\.\d{3,}), ?(-?\d{1,3}\.\d{3,})/); if (!m) return '';
+  const p = m[1] + ', ' + m[2];
+  return `<span class="nt-gps"><a class="btn small" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${m[1]},${m[2]}">Mapa</a><button type="button" class="small ghost" data-gps-copy="${p}">Kopiuj współrzędne</button></span>`;
+}
+document.addEventListener('click', async e => {
+  if (e.target.closest('.nt-gps a')){ e.stopPropagation(); return; }
+  const b = e.target.closest('[data-gps-copy]'); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  try { await navigator.clipboard.writeText(b.dataset.gpsCopy); toast('Skopiowano: ' + b.dataset.gpsCopy); } catch(_){ toast('Zaznacz współrzędne i skopiuj ręcznie'); }
+}, true);
 const notifList = () => notifGroup((S.events || []).filter(e => P().manage || e.kind==='usterka'));
 async function notifLoadSeen(){
   if (notifSeenLoaded || !sb || !myId) return; notifSeenLoaded = true;
@@ -53,7 +68,7 @@ function notifHtml(){
       <button type="button" class="small ghost" data-action="push-open">${ic('bell')}Powiadomienia na telefon</button></div>
     <div class="field full nt-list">${xs.slice(0, 200).map(e => { const [l, i] = NOTIF_KIND[e.kind] || ['', 'bell'], nw = String(e.at) > seen;
       return `<div class="nt-row ${nw ? 'new' : ''} ${e.alert ? 'alert' : ''}" ${notifRowGo(e)} tabindex="0"><span class="nt-ic">${ic(i)}</span>
-        <span class="nt-t"><b>${esc(e.title)}</b>${e.body ? `<span class="sub">${esc(e.body)}</span>` : ''}<span class="sub">${esc(l)} · ${tm(e.at)}</span></span>
+        <span class="nt-t"><b>${esc(plNum(e.title))}</b>${e.body ? `<span class="sub">${esc(plNum(e.body))}</span>` : ''}<span class="sub">${esc(l)} · ${tm(e.at)}</span>${gpsBtns(e.body)}</span>
         ${notifFuelBtns(e) || (e.alert ? '<span class="pill bad">uwaga</span>' : nw ? '<span class="pill info">nowe</span>' : '')}</div>`; }).join('') || '<p class="muted sec-empty">Brak powiadomień z ostatnich 60 dni.</p>'}</div>`;
 }
 /* przejęcie z „pełnym bakiem” do wyjaśnienia – kierownik rozstrzyga jednym kliknięciem */

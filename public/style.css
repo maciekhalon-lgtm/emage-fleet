@@ -1839,6 +1839,7 @@ button.warn{background:var(--warn-soft);color:var(--warn);border-color:color-mix
 /* stan baku przy przejęciu/zdaniu */
 .ho-fb{display:flex;width:100%}
 .ho-fb button{flex:1;padding:12px 10px;font-size:15px}
+.nt-gps{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .nt-act{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 
 /* ranking: pasek średnich, bez wyniku, jak liczymy */
